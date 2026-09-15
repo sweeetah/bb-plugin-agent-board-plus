@@ -201,10 +201,6 @@ export function GlobalDashboard() {
             </div>
             <p className="mt-1 text-xs text-muted-foreground">Global operations across BB and available observability sources.</p>
           </div>
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => refetch({ fresh: true })} disabled={refreshing}><Icon name="Loading" className={cn("mr-1.5 size-3.5", refreshing && "animate-spin")} aria-hidden="true" />Refresh</Button>
-            <span className="text-[10px] text-muted-foreground" title={`Realtime: ${connectionState}`}>{connectionState === "connected" ? "Live" : "Reconnecting…"}</span>
-          </div>
         </header>
 
         {snapshot !== null ? (
