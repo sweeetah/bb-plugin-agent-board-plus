@@ -57,10 +57,28 @@ function eventDetail(event: TimelineEvent): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function TimelineRow({ event, reducedMotion }: { event: TimelineEvent; reducedMotion: boolean }) {
+/** Semantic accent per event kind so the eye can scan the timeline's rhythm
+ * (start / progress / completion / waiting) without reading every label.
+ * Failure always wins regardless of kind. */
+function eventAccentClass(kind: TimelineEventKind, failure: boolean): string {
+  if (failure) return "text-destructive";
+  if (kind.endsWith("-complete")) return "text-emerald-600 dark:text-emerald-400";
+  if (kind === "execution-start" || kind === "resumed") return "text-primary";
+  if (kind === "waiting" || kind === "approval-requested" || kind === "question-requested") {
+    return "text-amber-600 dark:text-amber-400";
+  }
+  return "text-muted-foreground";
+}
+
+/** Tight, capped stagger for the timeline's own initial cascade only. */
+const TIMELINE_STAGGER_STEP_MS = 18;
+const TIMELINE_STAGGER_CAP = 8;
+
+function TimelineRow({ event, index, reducedMotion }: { event: TimelineEvent; index: number; reducedMotion: boolean }) {
   const presentation = KIND_PRESENTATION[event.kind];
   const detail = eventDetail(event);
   const failure = event.status === "failed" || event.kind.endsWith("-failed");
+  const accent = eventAccentClass(event.kind, failure);
   return (
     <li
       data-event-kind={event.kind}
@@ -68,20 +86,21 @@ function TimelineRow({ event, reducedMotion }: { event: TimelineEvent; reducedMo
         "grid min-w-0 grid-cols-[4.75rem_minmax(0,1fr)] gap-2 py-2.5 sm:grid-cols-[5.5rem_1.25rem_minmax(0,1fr)] sm:gap-3",
         !reducedMotion && "ab-row-in",
       )}
+      style={!reducedMotion ? { animationDelay: `${Math.min(index, TIMELINE_STAGGER_CAP) * TIMELINE_STAGGER_STEP_MS}ms` } : undefined}
     >
       <time dateTime={new Date(event.timestamp).toISOString()} className="pt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground max-md:text-xs">
         {eventTime(event.timestamp)}
       </time>
       <Icon
         name={presentation.icon}
-        className={cn("mt-0.5 hidden size-4 sm:block", failure ? "text-destructive" : "text-muted-foreground")}
+        className={cn("mt-0.5 hidden size-4 sm:block", accent)}
         aria-hidden="true"
       />
       <div className="min-w-0">
         <div className="flex min-w-0 items-start gap-1.5">
-          <Icon name={presentation.icon} className={cn("mt-0.5 size-3.5 shrink-0 sm:hidden", failure ? "text-destructive" : "text-muted-foreground")} aria-hidden="true" />
+          <Icon name={presentation.icon} className={cn("mt-0.5 size-3.5 shrink-0 sm:hidden", accent)} aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className={cn("text-[10px] font-semibold uppercase tracking-wider", failure ? "text-destructive" : "text-muted-foreground")}>{presentation.label}</p>
+            <p className={cn("text-[10px] font-semibold uppercase tracking-wider", accent)}>{presentation.label}</p>
             <p className="min-w-0 max-w-full text-sm font-medium leading-5 [overflow-wrap:anywhere]">{event.title}</p>
           </div>
         </div>
@@ -176,7 +195,7 @@ export function ExecutionTimelineDialog({
                   setShowJump(!nearBottom && timeline.active);
                 }}
               >
-                <ol className="min-w-0 max-w-full divide-y divide-border/70">{timeline.events.map((event) => <TimelineRow key={event.id} event={event} reducedMotion={reducedMotion} />)}</ol>
+                <ol className="min-w-0 max-w-full divide-y divide-border/70">{timeline.events.map((event, index) => <TimelineRow key={event.id} event={event} index={index} reducedMotion={reducedMotion} />)}</ol>
               </div>
             )}
             {showJump ? <div className="flex justify-end"><Button variant="outline" size="sm" className="h-7 max-md:pointer-coarse:h-9" onClick={jumpToLatest}><Icon name="ArrowDown" className="mr-1 size-3.5" aria-hidden="true" />Jump to latest</Button></div> : null}

@@ -151,7 +151,7 @@ export function SingleAgentFocus({
       {/* Pipeline / progress track — truthful discrete states only. */}
       {model.pipeline !== null ? (
         <section
-          className="rounded-lg border border-border bg-card px-3 py-2.5"
+          className={cn("ab-elevate rounded-lg border border-border bg-card px-3 py-2.5", !reducedMotion && "ab-card-enter")}
           aria-label="Execution progress"
         >
           <PipelineTrack nodes={model.pipeline} reducedMotion={reducedMotion} />
@@ -164,8 +164,11 @@ export function SingleAgentFocus({
           data-testid="focus-hero"
           aria-label="Current execution"
           className={cn(
-            "min-w-0 rounded-lg border border-border bg-card p-3.5",
+            "ab-elevate min-w-0 rounded-lg border border-border bg-card p-3.5",
+            executing && "ab-elevate-live border-primary/25",
+            hero.status === "failed" && "ab-wash-fail border-destructive/40",
             model.recent.length > 0 ? "md:col-span-3" : "col-span-1",
+            !reducedMotion && "ab-card-enter",
           )}
         >
           <div className="flex items-center justify-between gap-2">
@@ -301,7 +304,7 @@ export function SingleAgentFocus({
           <section
             data-testid="focus-recent"
             aria-label="Recent activity"
-            className="min-w-0 rounded-lg border border-border bg-card p-3 md:col-span-2"
+            className={cn("ab-elevate min-w-0 rounded-lg border border-border bg-card p-3 md:col-span-2", !reducedMotion && "ab-card-enter")}
           >
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Recent activity
@@ -335,7 +338,7 @@ export function SingleAgentFocus({
             <section
               data-testid="focus-completed"
               aria-label="Completed work"
-              className="min-w-0 rounded-lg border border-border bg-card p-3"
+              className={cn("ab-elevate min-w-0 rounded-lg border border-border bg-card p-3", !reducedMotion && "ab-card-enter")}
             >
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Completed
@@ -382,7 +385,7 @@ export function SingleAgentFocus({
             <section
               data-testid="focus-up-next"
               aria-label="Up next"
-              className="min-w-0 rounded-lg border border-border bg-card p-3"
+              className={cn("ab-elevate min-w-0 rounded-lg border border-border bg-card p-3", !reducedMotion && "ab-card-enter")}
             >
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Up next
@@ -408,7 +411,7 @@ export function SingleAgentFocus({
         <section
           data-testid="focus-other"
           aria-label="Other activity"
-          className="rounded-lg border border-border bg-card p-3"
+          className={cn("ab-elevate rounded-lg border border-border bg-card p-3", !reducedMotion && "ab-card-enter")}
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

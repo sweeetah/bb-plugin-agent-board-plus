@@ -14,7 +14,7 @@ function relativeAge(at: number, now: number): string {
   return `${formatElapsed(Math.max(0, now - at))} ago`;
 }
 
-function GlobalExecutionCard({ execution, now, reducedMotion }: { execution: GlobalExecution; now: number; reducedMotion: boolean }) {
+function GlobalExecutionCard({ execution, now, reducedMotion, enterDelayMs = 0 }: { execution: GlobalExecution; now: number; reducedMotion: boolean; enterDelayMs?: number }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const executing = card.status === "running" || card.status === "starting";
@@ -23,7 +23,13 @@ function GlobalExecutionCard({ execution, now, reducedMotion }: { execution: Glo
   const timelineTarget = timelineTargetForCard(card, execution.key);
   return (
     <article
-      className="min-w-0 max-w-full rounded-xl border border-border bg-card p-4 shadow-sm"
+      className={cn(
+        "ab-elevate min-w-0 max-w-full rounded-xl border border-border bg-card p-4",
+        executing && "ab-elevate-live border-primary/25",
+        card.status === "failed" && "ab-wash-fail border-destructive/40",
+        !reducedMotion && "ab-card-enter",
+      )}
+      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
       data-global-card="active"
       data-source={card.source}
       data-status={card.status}
@@ -101,11 +107,20 @@ const ATTENTION_LABEL: Record<AttentionItem["type"], string> = {
   warning: "Warning",
 };
 
-function AttentionCard({ item, now, onDismiss }: { item: AttentionItem; now: number; onDismiss: (item: AttentionItem) => void }) {
+function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }: { item: AttentionItem; now: number; onDismiss: (item: AttentionItem) => void; reducedMotion: boolean; enterDelayMs?: number }) {
   const navigate = useBbNavigate();
   const destructive = item.type === "failed";
   return (
-    <article className={cn("min-w-0 max-w-full rounded-lg border bg-card p-3", destructive ? "border-destructive/40" : "border-amber-500/35")} data-global-card="attention" data-attention-type={item.type}>
+    <article
+      className={cn(
+        "ab-elevate min-w-0 max-w-full rounded-lg border bg-card p-3",
+        destructive ? "ab-wash-fail border-destructive/40" : "ab-elevate-attention border-amber-500/35",
+        !reducedMotion && "ab-card-enter",
+      )}
+      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      data-global-card="attention"
+      data-attention-type={item.type}
+    >
       <div className="flex min-w-0 max-w-full items-start gap-2.5">
         <Icon name={destructive ? "AlertCircle" : "AlertTriangle"} className={cn("mt-0.5 size-4 shrink-0", destructive ? "text-destructive" : "text-amber-600 dark:text-amber-400")} aria-hidden="true" />
         <div className="min-w-0 flex-1">
@@ -132,14 +147,23 @@ function AttentionCard({ item, now, onDismiss }: { item: AttentionItem; now: num
   );
 }
 
-function RecentRow({ execution, now }: { execution: GlobalExecution; now: number }) {
+function RecentRow({ execution, now, reducedMotion, enterDelayMs = 0 }: { execution: GlobalExecution; now: number; reducedMotion: boolean; enterDelayMs?: number }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const elapsed = cardElapsedMs(card, now);
   const finishedAt = card.completedAt ?? execution.updatedAt;
   const timelineTarget = timelineTargetForCard(card, execution.key);
   return (
-    <article className="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border/70 bg-card/60 px-3 py-2.5" data-global-card="recent" data-source={card.source} data-status={card.status}>
+    <article
+      className={cn(
+        "ab-elevate flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border/70 bg-card/60 px-3 py-2.5",
+        !reducedMotion && "ab-card-enter",
+      )}
+      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      data-global-card="recent"
+      data-source={card.source}
+      data-status={card.status}
+    >
       <Icon name={card.status === "failed" ? "AlertCircle" : card.status === "interrupted" ? "AlertTriangle" : "CircleCheck"} className={cn("mt-0.5 size-4 shrink-0", card.status === "failed" ? "text-destructive" : card.status === "interrupted" ? "text-orange-600 dark:text-orange-400" : "text-emerald-600 dark:text-emerald-400")} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -185,8 +209,24 @@ export function GlobalDashboard() {
 
         {snapshot !== null ? (
           <section aria-label="Operational summary" className="mt-4 grid min-w-0 max-w-full grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))]">
-            {[["Active", snapshot.counts.active], ["Waiting", snapshot.counts.waiting], ["Attention", snapshot.counts.attention], ["Recent", snapshot.counts.recent]].map(([label, value]) => (
-              <div key={label} className="min-w-0 rounded-lg border border-border/70 bg-card/50 px-3 py-2"><p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p><p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p></div>
+            {(
+              [
+                ["Active", snapshot.counts.active, "border-l-primary"],
+                ["Waiting", snapshot.counts.waiting, "border-l-amber-500"],
+                ["Attention", snapshot.counts.attention, "border-l-amber-500"],
+                ["Recent", snapshot.counts.recent, "border-l-emerald-500"],
+              ] as const
+            ).map(([label, value, accent]) => (
+              <div
+                key={label}
+                className={cn(
+                  "ab-elevate min-w-0 rounded-lg border border-border/70 border-l-2 bg-card/50 px-3 py-2",
+                  value > 0 ? accent : "border-l-border/70",
+                )}
+              >
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+                <p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p>
+              </div>
             ))}
           </section>
         ) : null}
@@ -201,17 +241,17 @@ export function GlobalDashboard() {
                 <Button variant="ghost" size="sm" className="h-6 px-2 text-[10px]" onClick={() => void clearDismissedAttentions()}>Clear dismissed ({snapshot.dismissedCount})</Button>
               ) : null}
             </div>
-            {snapshot.attention.length > 0 ? <div data-global-grid="attention" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.attention.map((item) => <AttentionCard key={item.id} item={item} now={now} onDismiss={(dismissed) => void dismissAttention(dismissed)} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{snapshot.dismissedCount > 0 ? "No open items — dismissed conditions stay hidden until they change." : "Nothing currently requires your attention."}</p>}
+            {snapshot.attention.length > 0 ? <div data-global-grid="attention" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.attention.map((item, index) => <AttentionCard key={item.id} item={item} now={now} onDismiss={(dismissed) => void dismissAttention(dismissed)} reducedMotion={reducedMotion} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{snapshot.dismissedCount > 0 ? "No open items — dismissed conditions stay hidden until they change." : "Nothing currently requires your attention."}</p>}
           </section>
 
           <section aria-labelledby="active-heading" className="min-w-0 max-w-full">
             <div className="mb-2 flex items-center gap-2"><h2 id="active-heading" className="text-xs font-semibold uppercase tracking-wider">Active work</h2><span className="text-[10px] text-muted-foreground">{snapshot.active.length}</span></div>
-            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
+            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
           </section>
 
           <section aria-labelledby="recent-heading" className="min-w-0 max-w-full">
             <div className="mb-2 flex items-center gap-2"><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span></div>
-            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution) => <RecentRow key={execution.key} execution={execution} now={now} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
+            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
           </section>
 
           {snapshot.unavailableSources.length > 0 ? <p className="text-[11px] text-muted-foreground">Temporarily unavailable: {snapshot.unavailableSources.map((source) => source === "bb" ? "BB" : source === "ollama-fleet" ? "Ollama Fleet" : "Redteam").join(", ")}. Available sources remain live.</p> : null}

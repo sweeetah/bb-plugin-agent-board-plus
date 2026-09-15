@@ -52,13 +52,14 @@ export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: n
               </div>
             ) : (
               <div className="space-y-2">
-                {cards.map((card) => (
+                {cards.map((card, index) => (
                   <BoardCardView
                     key={card.key}
                     card={card}
                     now={now}
                     liveTreatment
                     reducedMotion={reducedMotion}
+                    enterDelayMs={Math.min(index, 5) * 35}
                   />
                 ))}
               </div>

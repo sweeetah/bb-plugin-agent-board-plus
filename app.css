@@ -7,7 +7,25 @@
  * media query alone would cover system settings, the attribute also covers
  * harness-driven toggles and any future in-app control). Status clarity
  * never depends on animation: glyphs, chips, and text carry the state.
+ *
+ * Timing language deliberately mirrors this studio's iCandy motion spec
+ * (65-165ms press, ~320ms settle, 130-285ms reveals, ~210ms row arrival) so
+ * Agent Board feels like part of the same instrument, tuned slower and
+ * quieter for a truthful operations board: one shared glow/settle language
+ * across the live dot, the active pipeline node, and status transitions;
+ * one quiet arrival cascade for new cards and rows.
  */
+
+:root {
+  --ab-press: 90ms;
+  --ab-fast: 150ms;
+  --ab-quick: 210ms;
+  --ab-smooth: 320ms;
+  --ab-reveal: 260ms;
+  --ab-ease-out: cubic-bezier(0.19, 0.86, 0.28, 1); /* crisp arrival */
+  --ab-ease-spring: cubic-bezier(0.34, 1.42, 0.42, 1); /* soft settle, small overshoot */
+  --ab-ease-soft: cubic-bezier(0.4, 0, 0.2, 1); /* ambient/breathing */
+}
 
 /* BB deliberately does not provide a global preflight to plugin panels. Keep
    the dashboard's width contract local: padding and borders must be included
@@ -46,8 +64,36 @@
   }
 }
 
+/* Two-layer breathing halo: the solid dot breathes opacity (as before) while
+   a soft, larger halo behind it breathes scale + opacity out of phase. One
+   ambient effect, reused everywhere a "live" signal appears, so the whole
+   board reads as one coherent instrument rather than several unrelated
+   blinking dots. */
+@keyframes ab-halo {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
 .ab-live-dot {
-  animation: ab-breathe 1.8s ease-in-out infinite;
+  position: relative;
+  animation: ab-breathe 1.8s var(--ab-ease-soft) infinite;
+}
+
+.ab-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--primary) 70%, transparent);
+  animation: ab-halo 1.8s var(--ab-ease-soft) infinite;
 }
 
 .ab-node-active-glyph {
@@ -249,10 +295,110 @@
   animation: ab-settle 450ms ease-out both;
 }
 
+/* --- 8. Card & row arrival: a quiet one-shot cascade for genuinely new
+        cards/rows (a fresh thread appearing, a new attention item). Runs
+        once on mount only — CSS animations do not replay on re-render as
+        long as the element and its class list stay stable, so existing
+        cards never re-animate when unrelated data refreshes. Callers pass a
+        small `animation-delay` (via inline style) for a tight, capped
+        stagger across a handful of siblings; see section 9 of the motion
+        skill on stagger ratios — kept tight (premium) rather than a long
+        tail. ------------------------------------------------------------ */
+@keyframes ab-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ab-card-enter {
+  animation: ab-card-enter var(--ab-reveal) var(--ab-ease-out) both;
+}
+
+/* --- 9. Status settle: a single confirming pulse when a card/chip's status
+        changes (running -> completed/failed/waiting, etc). Uses `currentColor`
+        so the ring always matches whichever semantic color the chip/glyph is
+        already showing -- one shared language, no per-status bespoke code. */
+@keyframes ab-chip-settle {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+    transform: scale(0.94);
+  }
+  55% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 20%, transparent);
+    transform: scale(1.04);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent);
+    transform: scale(1);
+  }
+}
+
+.ab-chip-settle {
+  animation: ab-chip-settle var(--ab-smooth) var(--ab-ease-spring) both;
+}
+
+/* --- 10. Depth & wash: static (non-animated) elevation that lets status be
+         scanned by color/depth at a glance, without relying on motion. Safe
+         under reduced motion since nothing here moves on its own. -------- */
+.ab-elevate {
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 1px 1px color-mix(in srgb, var(--foreground) 4%, transparent);
+  transition:
+    box-shadow var(--ab-smooth) var(--ab-ease-out),
+    border-color var(--ab-smooth) var(--ab-ease-out),
+    background-color var(--ab-smooth) var(--ab-ease-out);
+}
+
+.ab-elevate-live {
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent),
+    0 10px 28px -18px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+.ab-elevate-attention {
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 10px 24px -18px color-mix(in srgb, var(--warning, orange) 55%, transparent);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--warning, orange) 7%, transparent),
+    transparent 60%
+  );
+}
+
+.ab-wash-fail {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--destructive) 6%, transparent),
+    transparent 65%
+  );
+}
+
+/* --- 11. Control press feedback: a quick, confident compress on press and
+         a soft spring back on release -- the same "immediate feedback"
+         language as this studio's iCandy control presses, just applied to
+         Agent Board's own buttons (no runtime dependency on that plugin). */
+.ab-press {
+  transition: transform var(--ab-press) var(--ab-ease-out);
+}
+
+.ab-press:active {
+  transform: scale(0.97);
+  transition-duration: var(--ab-press);
+}
+
 /* --- Reduced motion: no travel, no sweeps, no slides, no pulsing. Status
         stays perfectly readable through glyphs, chips, and text. ------ */
 @media (prefers-reduced-motion: reduce) {
   .ab-live-dot,
+  .ab-live-dot::after,
   .ab-node-active-glyph,
   .ab-connector-signal::after,
   .ab-strip::after,
@@ -261,7 +407,9 @@
   .ab-row-in,
   .ab-pop,
   .ab-fail-in,
-  .ab-settle {
+  .ab-settle,
+  .ab-card-enter,
+  .ab-chip-settle {
     animation: none !important;
   }
 
@@ -274,9 +422,16 @@
   .ab-connector-signal::after {
     display: none;
   }
+
+  .ab-press,
+  .ab-press:active {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 [data-motion="reduced"] .ab-live-dot,
+[data-motion="reduced"] .ab-live-dot::after,
 [data-motion="reduced"] .ab-node-active-glyph,
 [data-motion="reduced"] .ab-connector-signal::after,
 [data-motion="reduced"] .ab-strip::after,
@@ -285,7 +440,9 @@
 [data-motion="reduced"] .ab-row-in,
 [data-motion="reduced"] .ab-pop,
 [data-motion="reduced"] .ab-fail-in,
-[data-motion="reduced"] .ab-settle {
+[data-motion="reduced"] .ab-settle,
+[data-motion="reduced"] .ab-card-enter,
+[data-motion="reduced"] .ab-chip-settle {
   animation: none !important;
 }
 
@@ -297,4 +454,10 @@
 
 [data-motion="reduced"] .ab-connector-signal::after {
   display: none;
+}
+
+[data-motion="reduced"] .ab-press,
+[data-motion="reduced"] .ab-press:active {
+  transition: none !important;
+  transform: none !important;
 }

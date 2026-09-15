@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { StatusChip } from "@/components/board/status-chip";
 import { LiveIndicator, LiveStrip } from "@/components/board/live-execution-cue";
 import { ExecutionTimelineDialog, timelineTargetForCard } from "@/components/timeline/execution-timeline-dialog";
+import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
 
 /** Kind → icon hint (core Icon names). */
 const KIND_ICON: Record<BoardCard["kind"], Parameters<typeof Icon>[0]["name"]> = {
@@ -44,6 +45,7 @@ export function BoardCardView({
   now,
   liveTreatment = false,
   reducedMotion = false,
+  enterDelayMs = 0,
 }: {
   card: BoardCard;
   /** Timestamp the timers render against (recomputed by the 1s ticker). */
@@ -52,8 +54,12 @@ export function BoardCardView({
   liveTreatment?: boolean;
   /** Preserve a static status cue when the user requests reduced motion. */
   reducedMotion?: boolean;
+  /** Tight, capped stagger offset for the mount-only entrance cascade. */
+  enterDelayMs?: number;
 }) {
   const navigate = useBbNavigate();
+  const systemReducedMotion = usePrefersReducedMotion();
+  const noMotion = reducedMotion || systemReducedMotion;
   const timelineTarget = timelineTargetForCard(card);
 
   const elapsedMs = cardElapsedMs(card, now);
@@ -66,10 +72,13 @@ export function BoardCardView({
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full rounded-lg border border-border bg-card p-3 text-sm shadow-sm transition-shadow hover:shadow",
-        card.status === "failed" && "border-destructive/40",
+        "ab-elevate min-w-0 max-w-full rounded-lg border border-border bg-card p-3 text-sm",
+        executing && "ab-elevate-live border-primary/25",
+        card.status === "failed" && "ab-wash-fail border-destructive/40",
         card.isRoot && "ring-1 ring-primary/30",
+        !noMotion && "ab-card-enter",
       )}
+      style={!noMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
       data-card-kind={card.kind}
       data-card-status={card.status}
       data-card-source={card.source}
@@ -91,7 +100,7 @@ export function BoardCardView({
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {executing ? (
-                <LiveIndicator reducedMotion={reducedMotion} />
+                <LiveIndicator reducedMotion={noMotion} />
               ) : null}
               <StatusChip status={card.status} />
             </span>
@@ -126,7 +135,7 @@ export function BoardCardView({
             key={card.activity.text}
             className={cn(
               "min-w-0 truncate",
-              executing && !reducedMotion && "ab-activity-in",
+              executing && !noMotion && "ab-activity-in",
             )}
             title={card.activity.text}
           >
@@ -163,7 +172,7 @@ export function BoardCardView({
 
       {/* Compact, indeterminate execution cue — never numeric progress. */}
       {executing ? (
-        <div className="mt-2"><LiveStrip identity={card.key} reducedMotion={reducedMotion} /></div>
+        <div className="mt-2"><LiveStrip identity={card.key} reducedMotion={noMotion} /></div>
       ) : null}
 
       {/* Footer: elapsed, tokens/tool calls, actions. */}
