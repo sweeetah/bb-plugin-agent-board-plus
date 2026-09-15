@@ -97,7 +97,7 @@
 }
 
 .ab-node-active-glyph {
-  animation: ab-node-pulse 1.8s ease-in-out infinite;
+  animation: ab-node-pulse 1.8s var(--ab-ease-soft) infinite;
 }
 
 /* --- 2. Active connector / signal: a one-shot sweep travels the connector
@@ -138,7 +138,7 @@
     color-mix(in srgb, var(--primary) 85%, transparent),
     transparent
   );
-  animation: ab-signal 500ms ease-in-out forwards;
+  animation: ab-signal 500ms var(--ab-ease-out) forwards;
 }
 
 /* --- 3. Indeterminate live-operation strip: a short highlight travels a
@@ -342,30 +342,44 @@
   animation: ab-chip-settle var(--ab-smooth) var(--ab-ease-spring) both;
 }
 
-/* --- 10. Depth & wash: static (non-animated) elevation that lets status be
-         scanned by color/depth at a glance, without relying on motion. Safe
-         under reduced motion since nothing here moves on its own. -------- */
+/* --- 10. Depth & wash: static (non-animated) elevation that lets status AND
+         hierarchy be scanned by color/depth at a glance, without relying on
+         motion. Layers compose through custom properties rather than one
+         class overwriting another's box-shadow outright, so a tier
+         (structural vs. primary) and a state (live/attention) can stack on
+         the same element -- e.g. the one focal hero card while it is also
+         executing. Safe under reduced motion: nothing here moves on its
+         own. ------------------------------------------------------------ */
 .ab-elevate {
-  box-shadow:
+  --ab-shadow-ambient:
     0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
     0 1px 1px color-mix(in srgb, var(--foreground) 4%, transparent);
+  --ab-shadow-ring: 0 0 0 0 transparent;
+  --ab-shadow-glow: 0 0 0 0 transparent;
+  box-shadow: var(--ab-shadow-ambient), var(--ab-shadow-ring), var(--ab-shadow-glow);
   transition:
     box-shadow var(--ab-smooth) var(--ab-ease-out),
     border-color var(--ab-smooth) var(--ab-ease-out),
     background-color var(--ab-smooth) var(--ab-ease-out);
 }
 
+/* The one focal element per view (single-agent hero, an active global
+   execution, an urgent attention item) sits a visible step closer than
+   structural/secondary cards -- a deliberate two-band depth stack rather
+   than one flat shadow everywhere. */
+.ab-elevate-primary {
+  --ab-shadow-ambient:
+    0 2px 5px color-mix(in srgb, var(--foreground) 10%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
 .ab-elevate-live {
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent),
-    0 10px 28px -18px color-mix(in srgb, var(--primary) 55%, transparent);
+  --ab-shadow-ring: 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent);
+  --ab-shadow-glow: 0 10px 28px -18px color-mix(in srgb, var(--primary) 55%, transparent);
 }
 
 .ab-elevate-attention {
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent),
-    0 10px 24px -18px color-mix(in srgb, var(--warning, orange) 55%, transparent);
+  --ab-shadow-glow: 0 10px 24px -18px color-mix(in srgb, var(--warning, orange) 55%, transparent);
   background-image: linear-gradient(
     135deg,
     color-mix(in srgb, var(--warning, orange) 7%, transparent),

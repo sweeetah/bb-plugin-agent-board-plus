@@ -24,7 +24,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, enterDelayMs = 0 }
   return (
     <article
       className={cn(
-        "ab-elevate min-w-0 max-w-full rounded-xl border border-border bg-card p-4",
+        "ab-elevate ab-elevate-primary min-w-0 max-w-full rounded-xl border border-border bg-card p-4",
         executing && "ab-elevate-live border-primary/25",
         card.status === "failed" && "ab-wash-fail border-destructive/40",
         !reducedMotion && "ab-card-enter",
@@ -113,7 +113,7 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
   return (
     <article
       className={cn(
-        "ab-elevate min-w-0 max-w-full rounded-lg border bg-card p-3",
+        "ab-elevate ab-elevate-primary min-w-0 max-w-full rounded-lg border bg-card p-3",
         destructive ? "ab-wash-fail border-destructive/40" : "ab-elevate-attention border-amber-500/35",
         !reducedMotion && "ab-card-enter",
       )}

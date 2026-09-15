@@ -164,7 +164,7 @@ export function SingleAgentFocus({
           data-testid="focus-hero"
           aria-label="Current execution"
           className={cn(
-            "ab-elevate min-w-0 rounded-lg border border-border bg-card p-3.5",
+            "ab-elevate ab-elevate-primary min-w-0 rounded-lg border border-border bg-card p-3.5",
             executing && "ab-elevate-live border-primary/25",
             hero.status === "failed" && "ab-wash-fail border-destructive/40",
             model.recent.length > 0 ? "md:col-span-3" : "col-span-1",
@@ -182,7 +182,15 @@ export function SingleAgentFocus({
               <Icon name={HERO_KIND_ICON[hero.kind]} className="size-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{model.heroLabel}</span>
             </span>
-            <StatusChip status={hero.status} />
+            {/* The chip is the confirming signal, not the lead: it settles a
+                beat after the identity/title above it rather than arriving
+                in perfect lockstep (see motion skill 1.2, causal chains). */}
+            <span
+              className={cn("inline-flex", !reducedMotion && "ab-card-enter")}
+              style={!reducedMotion ? { animationDelay: "60ms" } : undefined}
+            >
+              <StatusChip status={hero.status} />
+            </span>
           </div>
 
           <h3 className="mt-2 min-w-0 truncate text-sm font-semibold" title={hero.title}>
