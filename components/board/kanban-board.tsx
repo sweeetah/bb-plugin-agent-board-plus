@@ -6,7 +6,10 @@
 //
 // Motion: the board fills in on two axes -- columns left to right, rows top
 // to bottom -- with the tail compressed so a busy board still assembles
-// inside the power-on budget. Cards that drop out of a column sink away
+// inside the power-on budget. Below 768px there is no second axis: the three
+// columns stack into one scroll, so the column offset collapses to zero and
+// each section runs its own short cascade from the same start (app.css
+// section 18). Cards that drop out of a column sink away
 // instead of blinking out; because a card that finishes usually *moves*
 // column, its exit from one column overlaps its arrival in the next, which
 // reads as a handoff rather than a disappearance.
@@ -14,6 +17,7 @@ import { useMemo } from "react";
 import type { BoardCard, BoardColumn, BoardSnapshot } from "@/contract/rpc";
 import { BoardCardView } from "@/components/board/board-card-view";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
+import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { useExitingItems } from "@/components/ui/hooks/use-stage-transition";
 import { MOTION_MS, cardEnterDelayMs } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
@@ -30,12 +34,14 @@ function KanbanColumn({
   cards,
   now,
   reducedMotion,
+  compact,
 }: {
   column: (typeof COLUMNS)[number];
   columnIndex: number;
   cards: BoardCard[];
   now: number;
   reducedMotion: boolean;
+  compact: boolean;
 }) {
   const present = useExitingItems(cards, MOTION_MS.cardExit, !reducedMotion);
 
@@ -44,7 +50,7 @@ function KanbanColumn({
       <div
         className={cn("mb-2 flex items-baseline justify-between px-0.5", !reducedMotion && "ab-col-enter")}
         style={
-          !reducedMotion && columnIndex > 0
+          !reducedMotion && !compact && columnIndex > 0
             ? { animationDelay: `${columnIndex * MOTION_MS.staggerBand}ms` }
             : undefined
         }
@@ -70,7 +76,7 @@ function KanbanColumn({
               liveTreatment
               reducedMotion={reducedMotion}
               leaving={leaving}
-              enterDelayMs={cardEnterDelayMs(columnIndex, index)}
+              enterDelayMs={cardEnterDelayMs(columnIndex, index, compact)}
             />
           ))}
         </div>
@@ -81,6 +87,7 @@ function KanbanColumn({
 
 export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: number }) {
   const reducedMotion = usePrefersReducedMotion();
+  const compact = useIsCompactViewport();
   const byColumn = useMemo(() => {
     const map = new Map<BoardColumn, BoardCard[]>([
       ["plan", []],
@@ -107,6 +114,7 @@ export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: n
           cards={byColumn.get(column.id) ?? []}
           now={now}
           reducedMotion={reducedMotion}
+          compact={compact}
         />
       ))}
     </div>

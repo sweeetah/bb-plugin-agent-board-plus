@@ -74,11 +74,54 @@ const CASCADE_SPAN_MS = 120;
 const CASCADE_DECAY = 0.55;
 export const MAX_CARD_ENTER_DELAY_MS = 180;
 
+/**
+ * The same cascade on a compact viewport, and the differences are the
+ * layout's rather than taste's (app.css section 18).
+ *
+ * The column term goes to ZERO. Left-to-right is the only thing the column
+ * offset ever expressed, and below 768px the three Kanban columns are three
+ * sections stacked down one scroll: you can see at most one of them at a
+ * time, so stepping them 60ms apart sequences things that are never on screen
+ * together while delaying the section you are actually looking at. Each
+ * stacked section instead runs its own small cascade from the same t0.
+ *
+ * The row tail converges harder and sooner (90ms asymptote at decay 0.7,
+ * versus 120ms at 0.55), because a single column is a long vertical run whose
+ * fourth card is usually already past the fold. A tail you scroll into has
+ * finished before you arrive; all it can do is cost frames on the weaker GPU
+ * that narrow viewports usually come with.
+ *
+ *   compact  row 0  0ms   row 1  45ms  row 2  68ms  row 3  79ms  -> 90ms
+ *   wide     row 0  0ms   row 1  50ms  row 2  80ms  row 3  97ms  -> 120ms
+ */
+const COMPACT_CASCADE_SPAN_MS = 90;
+const COMPACT_CASCADE_DECAY = 0.7;
+export const MAX_COMPACT_CARD_ENTER_DELAY_MS = 110;
+
 /** Delay for the card at `row` of `column`, clamped to the cascade budget. */
-export function cardEnterDelayMs(column: number, row: number): number {
-  const rowDelay = CASCADE_SPAN_MS * (1 - Math.exp(-CASCADE_DECAY * row));
+export function cardEnterDelayMs(column: number, row: number, compact = false): number {
+  const span = compact ? COMPACT_CASCADE_SPAN_MS : CASCADE_SPAN_MS;
+  const decay = compact ? COMPACT_CASCADE_DECAY : CASCADE_DECAY;
+  const columnDelay = compact ? 0 : column * MOTION_MS.staggerBand;
+  const rowDelay = span * (1 - Math.exp(-decay * row));
   return Math.min(
-    MAX_CARD_ENTER_DELAY_MS,
-    Math.round(column * MOTION_MS.staggerBand + rowDelay),
+    compact ? MAX_COMPACT_CARD_ENTER_DELAY_MS : MAX_CARD_ENTER_DELAY_MS,
+    Math.round(columnDelay + rowDelay),
   );
+}
+
+/**
+ * Delay for item `index` of a flat single-column list (the global dashboard's
+ * attention, active, and recent sections). One grain, `--ab-stagger-tight`;
+ * only the length of the cascade changes with the viewport.
+ *
+ * The cap is a fold estimate, not a style choice. On a wide screen roughly
+ * six of these are above the fold, so six of them are worth sequencing; on a
+ * phone it is three or four, and items five through twelve arriving on their
+ * own schedule is motion nobody will ever see. Past the cap everything shares
+ * the last delay and lands together, which is also the truthful reading: they
+ * were all already there when the snapshot arrived.
+ */
+export function listEnterDelayMs(index: number, compact = false): number {
+  return Math.min(index, compact ? 3 : 5) * MOTION_MS.staggerTight;
 }

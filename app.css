@@ -23,6 +23,14 @@
  * whole views re-form instead of cutting, and cards that drop out of the
  * snapshot sink away instead of blinking out. Direction carries the roles:
  * chrome descends, data rises, readouts print left-to-right.
+ *
+ * That power-on is a WIDE gesture, and a narrow board is a different shape:
+ * the header wraps, the Kanban's columns stack, and most of the body starts
+ * below the fold. Section 18 re-reads the same vocabulary down the page --
+ * the datum line draws itself instead of being swept, and the counts row
+ * pivots from printing to rising, so the entrance turns around on the first
+ * row of real data instead of on an axis a phone does not have. Section 19
+ * gives touch the press feedback that hover would otherwise have carried.
  */
 
 :root {
@@ -47,6 +55,14 @@
      that have to be computed in TSX. */
   --ab-stagger-tight: 35ms;
   --ab-stagger-band: 60ms;
+  /* The compact band (section 18). A narrow board stacks: the header's rows
+     wrap, the Kanban's three columns become three vertical sections, and most
+     of the body starts below the fold. Fewer things are visible at once, so
+     the staged bands have less to separate and a 60ms ladder reads as the
+     board hesitating between beats rather than charging through them. 45ms is
+     three quarters of the wide band -- the same ladder, taken at a walk that
+     suits a screen you take in all at once. */
+  --ab-stagger-band-compact: 45ms;
   /* Interaction bands (sections 15-16). Aliases, not new numbers: the
      pointer language is named by what it does so it can be retuned without
      disturbing the staging bands above, while still resolving to the same
@@ -950,6 +966,273 @@
       scale 380ms ease, translate 300ms ease, filter 300ms ease);
 }
 
+/* --- 17. Global dashboard power-on: the summary tiles. The thread panel's
+         header has a chassis and a datum line because it IS an instrument
+         face; the global dashboard is a page, and its one instrument-shaped
+         element is the four-tile summary strip. So it borrows exactly one
+         piece of the power-on vocabulary -- `ab-readout-in`, the same
+         left-to-right print the panel's counts row uses -- and nothing else.
+         Four numbers across, printing in reading order, is the same gesture
+         at a different scale, which is what makes the two surfaces read as
+         one product rather than two that happen to share a palette.
+
+         Two custom properties compose the delay instead of one, because the
+         two halves are owned by different elements: the GRID owns when the
+         strip's turn comes (`--ab-readout-base`, set once, inherited), and
+         each TILE owns its place in the print order (`--ab-enter-delay`, set
+         by :nth-child). That separation is what lets section 18 re-time the
+         whole strip without restating the print order, and re-order the
+         print without restating the band. ------------------------------- */
+.ab-readout-grid {
+  /* Two bands behind the header: the identity lands, the subtitle follows,
+     then the numbers print. */
+  --ab-readout-base: calc(var(--ab-stagger-band) * 2);
+}
+
+.ab-readout-tile {
+  animation: ab-readout-in var(--ab-quick) var(--ab-ease-out)
+    calc(var(--ab-readout-base, 0ms) + var(--ab-enter-delay, 0ms)) both;
+}
+
+.ab-readout-grid > *:nth-child(2) {
+  --ab-enter-delay: var(--ab-stagger-tight);
+}
+
+.ab-readout-grid > *:nth-child(3) {
+  --ab-enter-delay: calc(var(--ab-stagger-tight) * 2);
+}
+
+.ab-readout-grid > *:nth-child(4) {
+  --ab-enter-delay: calc(var(--ab-stagger-tight) * 3);
+}
+
+/* Everything below the strip charges after it, so the page reads top-down in
+   one pass instead of the section labels beating the numbers they describe
+   into place. `--ab-readout-tail` is the band the strip's last tile starts
+   on; the longhand `animation-delay` overrides only the delay slot of
+   sections 8 and 12's `animation` shorthands, leaving their durations,
+   curves, directions and fill modes exactly as they are. Section 18 retimes
+   the whole page by changing this one value. */
+.ab-dashboard-cascade {
+  --ab-readout-tail: calc(var(--ab-stagger-band) * 3);
+}
+
+.ab-dashboard-cascade .ab-col-enter,
+.ab-dashboard-cascade .ab-card-enter {
+  animation-delay: calc(var(--ab-readout-tail, 0ms) + var(--ab-enter-delay, 0ms));
+}
+
+/* --- 18. Compact power-on (<=767px): the same instrument, read down the
+         page instead of across it.
+
+         Section 12's choreography is a WIDE gesture. Its organising idea --
+         chrome descends, data rises, readouts print left-to-right -- assumes
+         a header that is a bar, a counts row that is a row, and a datum line
+         long enough for a highlight to travel it and be seen doing so. None
+         of those survive a 380px viewport: the goal and provider lines wrap,
+         the counts row wraps to two or three lines (so a 4px sideways nudge
+         on the whole block reads as a layout glitch, not a print), and a
+         440ms highlight crossing 380px is a glint that is over before it has
+         been noticed. Meanwhile the body's three Kanban columns have become
+         three stacked sections, so a left-to-right column cascade is
+         describing an axis that no longer exists, and two thirds of what it
+         animates is below the fold.
+
+         So the compact board keeps the vocabulary and changes the axis:
+
+           band 1  chassis    0ms     320ms  descends 5px   (unchanged)
+           band 2  trace     45ms     210ms  descends 3px   ease-soft
+           band 3  datum   67.5ms     320ms  DRAWS left -> right, then clears
+           band 4  readout  135ms   260/150  RISES 4px      (the pivot)
+           body             165ms     320ms  rises 5px
+
+         Three clusters rather than four steps: the chassis alone, then the
+         trace and the datum overlapping, then the readout and the body. Each
+         band also gets the curve its mass asks for -- the chassis brakes, the
+         light trace settles, the datum reaches its margin crisply, and the
+         pivot splits travel from opacity the way section 12's two prominent
+         arrivals do.
+
+         Two deliberate departures, and both follow from the shape.
+
+         The datum stops being a highlight that travels a line and becomes
+         the line drawing itself. On a short rule that is unmistakable where a
+         passing glint is not, it closes the chrome rather than accompanying
+         it -- and it is a `scaleX` on a 1px pseudo-element, which the
+         compositor handles for free, where the wide sweep repaints a gradient
+         every frame. Narrow viewports are where the weaker GPU usually is, so
+         the cheaper gesture is also the more legible one.
+
+         The counts row stops printing and starts rising, and that is the
+         signature of the compact entrance: it is the PIVOT. Everything above
+         it is chrome and descends; the counts row is the first row of actual
+         data, so it is where the entrance turns around, and everything from
+         there down -- readout, then body, then cards -- rises. The wide board
+         gets its centre from a sweep travelling its width. A narrow board has
+         no width to give, so it gets a centre in time instead.
+
+         The 45ms band is the grain, not the schedule. Bands differ in
+         duration (320/210/320/260), in direction (down, down, across, up), in
+         distance and in curve, and two of the five land off the grain
+         entirely -- the datum at half a band, the body at 165ms. A regular
+         charge grain is what an operations instrument powering on should
+         sound like; playing every beat on it is what would make it a
+         metronome. ----------------------------------------------------- */
+@keyframes ab-datum-draw {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  14% {
+    opacity: 1;
+  }
+  62% {
+    transform: scaleX(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ab-readout-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* The pivot's travel, with no opacity in it. Section 12 splits opacity from
+   position on the two most prominent arrivals so the element is fully opaque
+   before it has finished travelling -- which is what reads as arriving rather
+   than fading -- and on a compact board the counts row IS one of the two:
+   it is the beat the whole entrance turns around on. Everything smaller (the
+   summary tiles) keeps the combined `ab-readout-rise` above, because
+   differentiating every element would flatten the hierarchy again. */
+@keyframes ab-pivot-rise {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 767px) {
+  /* Band 1 (chassis) is deliberately absent: identity descending into place
+     is the one gesture that reads identically at every width, and re-timing
+     it would only desynchronise the ladder below it from its own start. */
+
+  /* Two wrapped lines of muted text are the lightest thing in the header, and
+     a light thing does not want the chassis's confident brake. `--ab-ease-soft`
+     lets the trace settle rather than arrive -- the curve follows the mass. */
+  .ab-boot-trace {
+    animation: ab-trace-in var(--ab-quick) var(--ab-ease-soft) var(--ab-stagger-band-compact) both;
+  }
+
+  /* The pivot. Same element, same band, opposite axis -- and split across two
+     animations on two curves, which is the structural mark of a prominent
+     arrival in this stylesheet: travel on the crisp curve over 260ms, opacity
+     on the soft one over 150ms, so the row is fully readable at ~285ms and
+     still settling at ~395ms. */
+  .ab-boot-readout {
+    animation:
+      ab-pivot-rise var(--ab-reveal) var(--ab-ease-out)
+        calc(var(--ab-stagger-band-compact) * 3) both,
+      ab-fade-in var(--ab-fast) var(--ab-ease-soft)
+        calc(var(--ab-stagger-band-compact) * 3) both;
+  }
+
+  /* The gradient is the animation here, not decoration: a travelling
+     highlight needs a soft band with transparent shoulders to travel THROUGH,
+     while a line that draws itself needs ink along its whole length. Same
+     colour, same 1px rule, same "leaves nothing behind" ending. */
+  .ab-boot-datum::after {
+    background-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--primary) 75%, transparent),
+      color-mix(in srgb, var(--primary) 28%, transparent)
+    );
+    background-size: 100% 100%;
+    transform-origin: left center;
+    /* Half a band, not a whole one: the line starts drawing while the trace
+       above it is still settling. That overlap is what turns four evenly
+       spaced bands into three clusters -- chassis, then (trace + datum)
+       together, then (readout + body) -- which is the difference between a
+       board charging and a board counting to four. */
+    animation: ab-datum-draw var(--ab-smooth) var(--ab-ease-out)
+      calc(var(--ab-stagger-band-compact) * 1.5) both;
+  }
+
+  /* The body follows the readout's turn rather than the header's, so the
+     pivot carries straight through into the content. `:not()` rather than a
+     bare class because section 13's `.ab-view-relay` (0ms, for every body
+     after the first) must still win, and this rule sits later in the file. */
+  .ab-view-enter:not(.ab-view-relay) {
+    --ab-view-delay: calc(var(--ab-stagger-band-compact) * 3 + var(--ab-stagger-tight));
+  }
+
+  /* The four summary tiles are a 2x2 block here, not a strip, so they stop
+     printing and start filling: top-left, then BOTH shoulders together, then
+     bottom-right. Three beats down the block's own diagonal instead of four
+     across an axis it no longer has -- and one beat shorter, which is the
+     budget a narrow screen wants. Each tile also rises rather than prints,
+     matching the counts-row pivot: on compact, a number arrives from below. */
+  .ab-readout-grid {
+    --ab-readout-base: calc(var(--ab-stagger-band-compact) * 2);
+  }
+
+  .ab-dashboard-cascade {
+    --ab-readout-tail: calc(var(--ab-stagger-band-compact) * 3);
+  }
+
+  .ab-readout-tile {
+    animation-name: ab-readout-rise;
+  }
+
+  .ab-readout-grid > *:nth-child(2),
+  .ab-readout-grid > *:nth-child(3) {
+    --ab-enter-delay: var(--ab-stagger-tight);
+  }
+
+  .ab-readout-grid > *:nth-child(4) {
+    --ab-enter-delay: calc(var(--ab-stagger-tight) * 2);
+  }
+}
+
+/* --- 19. Touch press: a card is pushed, not lifted. On a coarse pointer
+         there is no hover, so section 16's lift never happens -- which leaves
+         `:active` setting `translate: 0 0` from a rest position that was
+         already 0, and the whole press carried by 0.6% of scale. Under a
+         fingertip that is close to nothing, and it is the single piece of
+         feedback a touch user gets on every tap rather than once at mount.
+
+         So on touch the card adopts the ROW's answer from section 16 instead
+         of the card's: displacement into the page. The reasoning is the same
+         one that made a row differ from a card in the first place -- a lift
+         means "this is rising to meet you", and nothing rises to meet a
+         finger that is already on it. The finger is the contact; the surface
+         gives.
+
+         One property, deliberately. Timing, easing, scale and the shadow's
+         collapse all still come from section 16's `:active` rule, so this
+         cannot drift away from the pointer language it belongs to. The
+         reduced-motion blocks below already neutralise it: both list
+         `.ab-press-surface:active` under `translate: none !important`, which
+         outranks this declaration regardless of source order. ----------- */
+@media (hover: none) {
+  .ab-press-surface:not(:disabled):not([aria-disabled="true"]):not([data-disabled]):active {
+    translate: 0 var(--ab-press-depth, 1px);
+  }
+}
+
 /* --- Reduced motion: no travel, no sweeps, no slides, no pulsing. Status
         stays perfectly readable through glyphs, chips, and text. ------ */
 @media (prefers-reduced-motion: reduce) {
@@ -969,6 +1252,7 @@
   .ab-boot-chassis,
   .ab-boot-trace,
   .ab-boot-readout,
+  .ab-readout-tile,
   .ab-col-enter,
   .ab-view-enter,
   .ab-view-exit,
@@ -1042,6 +1326,7 @@
 [data-motion="reduced"] .ab-boot-chassis,
 [data-motion="reduced"] .ab-boot-trace,
 [data-motion="reduced"] .ab-boot-readout,
+[data-motion="reduced"] .ab-readout-tile,
 [data-motion="reduced"] .ab-col-enter,
 [data-motion="reduced"] .ab-view-enter,
 [data-motion="reduced"] .ab-view-exit,

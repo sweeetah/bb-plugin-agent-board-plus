@@ -1,20 +1,35 @@
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { useBbNavigate } from "@get-bb/plugin-sdk/app";
 import type { AttentionItem, GlobalExecution } from "@/contract/rpc";
 import { useGlobalDashboard } from "@/hooks/useGlobalDashboard";
 import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
+import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { StatusChip } from "@/components/board/status-chip";
 import { ProviderMark } from "@/components/board/provider-mark";
 import { LiveIndicator, LiveStrip } from "@/components/board/live-execution-cue";
 import { cn } from "@/lib/utils";
-import { CLICKABLE_SURFACE_TRANSITION, ROW_PRESS_TRANSITION } from "@/components/ui/motion";
+import { CLICKABLE_SURFACE_TRANSITION, ROW_PRESS_TRANSITION, listEnterDelayMs } from "@/components/ui/motion";
 import { ExecutionTimelineDialog, timelineTargetForCard } from "@/components/timeline/execution-timeline-dialog";
 
 function relativeAge(at: number, now: number): string {
   return `${formatElapsed(Math.max(0, now - at))} ago`;
+}
+
+/**
+ * A card's place in its section's cascade, published as `--ab-enter-delay`
+ * rather than as an `animation-delay`. The stylesheet adds the page's own
+ * band to it (app.css section 17's `.ab-dashboard-cascade`), and an inline
+ * `animation-delay` would outrank that sum and pull every card back in front
+ * of the summary strip it is supposed to follow. The custom property composes
+ * instead of competing -- the same reason section 16's lift rides `translate`
+ * rather than `transform`.
+ */
+function cardEnterDelayStyle(reducedMotion: boolean, enterDelayMs: number): CSSProperties | undefined {
+  if (reducedMotion || enterDelayMs <= 0) return undefined;
+  return { "--ab-enter-delay": `${enterDelayMs}ms` } as CSSProperties;
 }
 
 /**
@@ -94,7 +109,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
         openThread !== null && CLICKABLE_CARD,
         !reducedMotion && "ab-card-enter",
       )}
-      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      style={cardEnterDelayStyle(reducedMotion, enterDelayMs)}
       data-global-card="active"
       data-source={card.source}
       data-status={card.status}
@@ -179,7 +194,7 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
         destructive ? "ab-wash-fail border-destructive/40" : "ab-elevate-attention border-amber-500/35",
         !reducedMotion && "ab-card-enter",
       )}
-      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      style={cardEnterDelayStyle(reducedMotion, enterDelayMs)}
       data-global-card="attention"
       data-attention-type={item.type}
     >
@@ -231,7 +246,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }
         openThread !== null && CLICKABLE_ROW,
         !reducedMotion && "ab-card-enter",
       )}
-      style={!reducedMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      style={cardEnterDelayStyle(reducedMotion, enterDelayMs)}
       data-global-card="recent"
       data-source={card.source}
       data-status={card.status}
@@ -278,9 +293,25 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }
   );
 }
 
+/**
+ * Motion: this page comes online the same way the thread panel does (app.css
+ * sections 12, 17-18), scaled to what it actually is. The panel is an
+ * instrument face with a chassis and a datum line; this is a page, and its
+ * one instrument-shaped element is the four-number summary strip. So it takes
+ * the header bands, the structural-label descent, and the readout print --
+ * and none of the chassis hardware, which would be borrowed costume.
+ *
+ * Below 768px the strip is a 2x2 block rather than a row of four, so it
+ * stops printing across and starts filling along its own diagonal, and every
+ * list cascade shortens to roughly what fits above the fold. Both of those
+ * live in CSS; the only thing React has to decide here is how many items in a
+ * flat list are worth sequencing, which depends on the viewport.
+ */
 export function GlobalDashboard() {
   const { snapshot, loading, refreshing, error, refetch, dismissAttention, clearDismissedAttentions, markAttended, connectionState } = useGlobalDashboard();
   const reducedMotion = usePrefersReducedMotion();
+  const compact = useIsCompactViewport();
+  const enterDelay = (index: number) => (reducedMotion ? 0 : listEnterDelayMs(index, compact));
   // The departure beat lives on the board rather than on a card, because the
   // beat is the board's: the chosen card claims, everything else recedes.
   const now = Date.now();
@@ -289,17 +320,17 @@ export function GlobalDashboard() {
       <div className="mx-auto w-full min-w-0 max-w-6xl p-3 sm:p-5 lg:p-6">
         <header className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className={cn("flex min-w-0 flex-wrap items-center gap-2", !reducedMotion && "ab-boot-chassis")}>
               <Icon name="ListTodo" className="size-5 text-primary" aria-hidden="true" />
               <h1 className="text-lg font-semibold">Agent Board</h1>
               {snapshot !== null && snapshot.counts.active > 0 ? <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-primary"><span className={cn("size-1.5 rounded-full bg-primary", !reducedMotion && "ab-live-dot")} aria-hidden="true" />{snapshot.counts.active} live</span> : null}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">Global operations across BB and available observability sources.</p>
+            <p className={cn("mt-1 text-xs text-muted-foreground", !reducedMotion && "ab-boot-trace")}>Global operations across BB and available observability sources.</p>
           </div>
         </header>
 
         {snapshot !== null ? (
-          <section aria-label="Operational summary" className="mt-4 grid min-w-0 max-w-full grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))]">
+          <section aria-label="Operational summary" className={cn("mt-4 grid min-w-0 max-w-full grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))]", !reducedMotion && "ab-readout-grid")}>
             {(
               [
                 ["Active", snapshot.counts.active, "border-l-primary"],
@@ -313,6 +344,7 @@ export function GlobalDashboard() {
                 className={cn(
                   "ab-elevate min-w-0 rounded-lg border border-border/70 border-l-2 bg-card/50 px-3 py-2",
                   value > 0 ? accent : "border-l-border/70",
+                  !reducedMotion && "ab-readout-tile",
                 )}
               >
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
@@ -325,24 +357,24 @@ export function GlobalDashboard() {
         {error !== null ? <div role="alert" className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Could not refresh the global dashboard: {error}</div> : null}
         {loading && snapshot === null ? <div className="grid min-h-64 place-items-center text-sm text-muted-foreground"><span className="flex items-center gap-2"><Icon name="Loading" className="size-4 animate-spin" aria-hidden="true" />Loading operations…</span></div> : null}
 
-        {snapshot !== null ? <div className="mt-5 min-w-0 max-w-full space-y-6">
+        {snapshot !== null ? <div className={cn("mt-5 min-w-0 max-w-full space-y-6", !reducedMotion && "ab-dashboard-cascade")}>
           <section aria-labelledby="attention-heading" className="min-w-0 max-w-full">
-            <div className="mb-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"><h2 id="attention-heading" className="text-xs font-semibold uppercase tracking-wider">Needs attention</h2>{snapshot.counts.attention > 0 ? <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">{snapshot.counts.attention}</span> : null}
+            <div className={cn("mb-2 flex min-w-0 max-w-full flex-wrap items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="attention-heading" className="text-xs font-semibold uppercase tracking-wider">Needs attention</h2>{snapshot.counts.attention > 0 ? <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">{snapshot.counts.attention}</span> : null}
               {snapshot.dismissedCount > 0 ? (
                 <Button variant="ghost" size="sm" className="h-6 px-2 text-[10px]" onClick={() => void clearDismissedAttentions()}>Clear dismissed ({snapshot.dismissedCount})</Button>
               ) : null}
             </div>
-            {snapshot.attention.length > 0 ? <div data-global-grid="attention" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.attention.map((item, index) => <AttentionCard key={item.id} item={item} now={now} onDismiss={(dismissed) => void dismissAttention(dismissed)} reducedMotion={reducedMotion} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{snapshot.dismissedCount > 0 ? "No open items — dismissed conditions stay hidden until they change." : "Nothing currently requires your attention."}</p>}
+            {snapshot.attention.length > 0 ? <div data-global-grid="attention" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.attention.map((item, index) => <AttentionCard key={item.id} item={item} now={now} onDismiss={(dismissed) => void dismissAttention(dismissed)} reducedMotion={reducedMotion} enterDelayMs={enterDelay(index)} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{snapshot.dismissedCount > 0 ? "No open items — dismissed conditions stay hidden until they change." : "Nothing currently requires your attention."}</p>}
           </section>
 
           <section aria-labelledby="active-heading" className="min-w-0 max-w-full">
-            <div className="mb-2 flex items-center gap-2"><h2 id="active-heading" className="text-xs font-semibold uppercase tracking-wider">Active work</h2><span className="text-[10px] text-muted-foreground">{snapshot.active.length}</span></div>
-            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
+            <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="active-heading" className="text-xs font-semibold uppercase tracking-wider">Active work</h2><span className="text-[10px] text-muted-foreground">{snapshot.active.length}</span></div>
+            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
           </section>
 
           <section aria-labelledby="recent-heading" className="min-w-0 max-w-full">
-            <div className="mb-2 flex items-center gap-2"><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span></div>
-            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={Math.min(index, 5) * 35} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
+            <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span></div>
+            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
           </section>
 
           {snapshot.unavailableSources.length > 0 ? <p className="text-[11px] text-muted-foreground">Temporarily unavailable: {snapshot.unavailableSources.map((source) => source === "bb" ? "BB" : source === "ollama-fleet" ? "Ollama Fleet" : "Redteam").join(", ")}. Available sources remain live.</p> : null}

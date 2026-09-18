@@ -1,0 +1,196 @@
+<!doctype html>
+<!--
+  Motion harness (development only; not shipped, not imported by the plugin).
+
+  Replays the board's power-on choreography against the REAL built stylesheet
+  (dist/app.css), so the compact entrance in app.css section 18 can be watched
+  at an actual narrow width instead of being trusted from the arithmetic.
+
+  Usage:  npx serve . -l 8901   ->  http://localhost:8901/docs/motion-harness.html
+
+  IMPORTANT: the compact choreography keys on @media (max-width: 767px), which
+  is the VIEWPORT, not the frame. The width buttons only resize the mock
+  surfaces, which is enough to see the 2x2 tile layout but NOT enough to run
+  the compact entrance. To judge the real thing, narrow the browser WINDOW
+  below 768px (or use devtools device emulation) and press Replay; the status
+  line reports whether the compact query is currently matching.
+
+  "Reduced" toggles [data-motion="reduced"] on both surfaces.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Board Plus — motion harness</title>
+    <link rel="stylesheet" href="../dist/app.css" />
+    <style>
+      :root {
+        --background: #ffffff;
+        --foreground: #0b0d10;
+        --card: #ffffff;
+        --border: #e3e6ea;
+        --primary: #2563eb;
+        --muted-foreground: #6b7280;
+        --destructive: #dc2626;
+        --warning: #f59e0b;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      body { margin: 0; background: #f3f4f6; color: var(--foreground); }
+      .rig { display: flex; gap: 24px; padding: 20px; align-items: flex-start; flex-wrap: wrap; }
+      .frame { background: var(--background); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+      .frame > figcaption { font: 600 11px/1 ui-monospace, monospace; padding: 8px 10px; color: var(--muted-foreground); border-bottom: 1px solid var(--border); text-transform: uppercase; letter-spacing: .08em; }
+      .bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; padding: 10px 20px; background: #111827; color: #fff; font: 12px/1.6 ui-monospace, monospace; align-items: center; flex-wrap: wrap; }
+      .bar button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: #fff; cursor: pointer; }
+      .bar button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); }
+      /* Board panel skeleton — mirrors components/board/board.tsx. */
+      header { border-bottom: 1px solid var(--border); padding: 12px 16px; }
+      .row { display: flex; align-items: flex-start; gap: 12px; }
+      h2 { font: 600 14px/1.3 inherit; margin: 0; }
+      .sub { font-size: 12px; color: var(--muted-foreground); margin: 4px 0 0; }
+      .counts { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted-foreground); }
+      .counts strong { color: var(--foreground); }
+      .body { padding: 12px; }
+      .card { border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 12px; font-size: 13px; }
+      .col + .col { margin-top: 12px; }
+      .collabel { font: 600 11px/1 inherit; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 8px; }
+      .stack > * + * { margin-top: 8px; }
+      /* Global dashboard skeleton — mirrors components/global/global-dashboard.tsx. */
+      .dash { padding: 12px; }
+      .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+      @media (min-width: 640px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+      .tile { border: 1px solid var(--border); border-left-width: 2px; border-left-color: var(--primary); border-radius: 8px; padding: 8px 12px; }
+      .tile p:first-child { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin: 0; }
+      .tile p:last-child { font: 600 18px/1.2 inherit; margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+      .sections { margin-top: 20px; }
+      .sections > section + section { margin-top: 24px; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <button id="replay">Replay ⏎</button>
+      <button id="w380" data-w="380">frame 380px</button>
+      <button id="w767" data-w="767">frame 767px</button>
+      <button id="w1200" data-w="1200">frame 1200px</button>
+      <button id="reduced" aria-pressed="false">Reduced motion</button>
+      <span id="readout"></span>
+    </div>
+
+    <div class="rig" id="rig">
+      <figure class="frame" id="panelFrame" style="width: 380px; margin: 0">
+        <figcaption>thread panel</figcaption>
+        <div id="panel" data-motion="full" style="background: var(--background)">
+          <header class="ab-boot-datum">
+            <div class="row">
+              <div style="min-width: 0; flex: 1">
+                <div class="ab-boot-chassis"><h2>Redesign the mobile entrance</h2></div>
+                <p class="sub ab-boot-trace">
+                  <b>Goal:</b> make the board read as finished on a narrow, touch-driven screen
+                </p>
+                <p class="sub ab-boot-trace">anthropic · claude-opus-5 · updated 2s ago</p>
+              </div>
+              <div class="ab-boot-chassis" style="font-size: 11px; color: var(--muted-foreground)">Refresh</div>
+            </div>
+            <div class="counts ab-boot-readout">
+              <span><strong>3</strong> running</span><span><strong>1</strong> waiting</span>
+              <span><strong>4</strong> queued</span><span><strong>12</strong> done</span>
+            </div>
+          </header>
+          <div class="body">
+            <div class="ab-view-enter">
+              <div class="col">
+                <div class="collabel ab-col-enter">Plan / queued</div>
+                <div class="stack">
+                  <div class="card ab-card-enter">Queued card 1</div>
+                  <div class="card ab-card-enter" style="--ab-enter-delay: 45ms">Queued card 2</div>
+                  <div class="card ab-card-enter" style="--ab-enter-delay: 68ms">Queued card 3</div>
+                  <div class="card ab-card-enter" style="--ab-enter-delay: 79ms">Queued card 4</div>
+                </div>
+              </div>
+              <div class="col">
+                <div class="collabel ab-col-enter">Active agents</div>
+                <div class="stack">
+                  <div class="card ab-card-enter">Running card 1</div>
+                  <div class="card ab-card-enter" style="--ab-enter-delay: 45ms">Running card 2</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame" id="dashFrame" style="width: 380px; margin: 0">
+        <figcaption>global dashboard</figcaption>
+        <div id="dash" data-motion="full" class="dash" style="background: var(--background)">
+          <div class="ab-boot-chassis"><h2>Agent Board</h2></div>
+          <p class="sub ab-boot-trace">Global operations across BB and available observability sources.</p>
+          <div class="tiles ab-readout-grid">
+            <div class="tile ab-readout-tile"><p>Active</p><p>3</p></div>
+            <div class="tile ab-readout-tile"><p>Waiting</p><p>1</p></div>
+            <div class="tile ab-readout-tile"><p>Attention</p><p>2</p></div>
+            <div class="tile ab-readout-tile"><p>Unattended</p><p>5</p></div>
+          </div>
+          <div class="sections ab-dashboard-cascade">
+            <section>
+              <div class="collabel ab-col-enter">Needs attention</div>
+              <div class="stack">
+                <div class="card ab-card-enter">Attention item 1</div>
+                <div class="card ab-card-enter" style="--ab-enter-delay: 35ms">Attention item 2</div>
+              </div>
+            </section>
+            <section>
+              <div class="collabel ab-col-enter">Active work</div>
+              <div class="stack">
+                <div class="card ab-card-enter">Active execution 1</div>
+                <div class="card ab-card-enter" style="--ab-enter-delay: 35ms">Active execution 2</div>
+                <div class="card ab-card-enter" style="--ab-enter-delay: 70ms">Active execution 3</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <script>
+      const rig = document.getElementById("rig");
+      const readout = document.getElementById("readout");
+      const frames = [document.getElementById("panelFrame"), document.getElementById("dashFrame")];
+
+      function replay() {
+        const t0 = performance.now();
+        for (const frame of frames) {
+          const clone = frame.cloneNode(true);
+          frame.replaceWith(clone);
+        }
+        frames[0] = document.getElementById("panelFrame");
+        frames[1] = document.getElementById("dashFrame");
+        applyReduced();
+        readout.textContent = `replayed (viewport ${window.innerWidth}px, compact=${window.matchMedia("(max-width: 767px)").matches})`;
+        void t0;
+      }
+
+      let reduced = false;
+      function applyReduced() {
+        for (const id of ["panel", "dash"]) {
+          document.getElementById(id).dataset.motion = reduced ? "reduced" : "full";
+        }
+      }
+
+      document.getElementById("replay").addEventListener("click", replay);
+      document.getElementById("reduced").addEventListener("click", (e) => {
+        reduced = !reduced;
+        e.currentTarget.setAttribute("aria-pressed", String(reduced));
+        applyReduced();
+        replay();
+      });
+      for (const id of ["w380", "w767", "w1200"]) {
+        document.getElementById(id).addEventListener("click", (e) => {
+          const w = e.currentTarget.dataset.w + "px";
+          for (const f of frames) f.style.width = w;
+          replay();
+        });
+      }
+      addEventListener("keydown", (e) => { if (e.key === "Enter") replay(); });
+      replay();
+    </script>
+  </body>
+</html>

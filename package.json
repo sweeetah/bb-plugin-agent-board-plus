@@ -1,5 +1,6 @@
 {
-  "name": "bb-plugin-agent-board-plus",
+  "name": "bb-plugin-agent-board",
+  "//name": "Do NOT rename: this is the installed plugin id BB knows, and the build derives the CSS scope [data-bb-plugin=<id>] from it. Renaming it silently breaks every Tailwind rule for an already-installed copy. The fork identity lives in bb.name, the repository URL and NOTICE.md instead.",
   "version": "0.7.0",
   "type": "module",
   "scripts": {
