@@ -475,3 +475,401 @@
   transition: none !important;
   transform: none !important;
 }
+
+/* Agent Board Mission Control — Batch 2 cumulative visual layer */
+
+.ab-mission-control,
+.ab-global-mission {
+  background:
+    radial-gradient(circle at 18% -8%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 31rem),
+    var(--background);
+}
+
+.ab-mission-mark {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 8%, transparent), 0 8px 28px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.ab-context-hud,
+.ab-telemetry-card,
+.ab-summary-card,
+.ab-mini-telemetry {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
+}
+
+.ab-context-ring {
+  --ab-context-pct: 0%;
+  background: conic-gradient(var(--primary) var(--ab-context-pct), color-mix(in srgb, var(--border) 75%, transparent) 0);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.ab-context-fill {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 70%, transparent), var(--primary));
+  transition: width var(--ab-smooth) var(--ab-ease-soft);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+.ab-mode-switch { box-shadow: inset 0 1px 0 color-mix(in srgb, white 4%, transparent); }
+
+/* Segmented pill toggles (view switch, Mission Control tabs, replay speed)
+   are one control class wearing three sizes, so they share one motion spec:
+   state properties settle at --ab-fast (the same 150ms every ui/ primitive
+   already uses via CONTROL_HOVER_TRANSITION), and the press itself reuses
+   .ab-press's language exactly -- scale(0.97) over --ab-press -- instead of
+   each view inventing its own compress. Only size/weight differs per view;
+   see the Batch 3 block for the tab/replay-speed dimensions. */
+.ab-mode-button,
+.ab-global-tab,
+.ab-replay-speed {
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    transform var(--ab-press) var(--ab-ease-out),
+    color var(--ab-fast) var(--ab-ease-out),
+    background var(--ab-fast) var(--ab-ease-out),
+    border-color var(--ab-fast) var(--ab-ease-out),
+    box-shadow var(--ab-fast) var(--ab-ease-out);
+}
+
+.ab-mode-button:hover,
+.ab-global-tab:hover,
+.ab-replay-speed:hover { color: var(--foreground); }
+
+.ab-mode-button:active,
+.ab-global-tab:active,
+.ab-replay-speed:active {
+  transform: scale(0.97);
+  transition-duration: var(--ab-press);
+}
+
+.ab-mode-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  height: 1.65rem;
+  padding: 0 .55rem;
+  font-size: 10px;
+  font-weight: 600;
+}
+.ab-mode-button-active {
+  color: var(--foreground);
+  background: var(--background);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--foreground) 13%, transparent), inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+}
+
+.ab-telemetry-card,
+.ab-summary-card,
+.ab-mini-telemetry,
+.ab-output-card,
+.ab-global-output,
+.ab-needs-you-card,
+.ab-handoff-chip,
+.ab-global-execution {
+  transition:
+    border-color var(--ab-fast) var(--ab-ease-out),
+    background var(--ab-fast) var(--ab-ease-out),
+    box-shadow var(--ab-fast) var(--ab-ease-out),
+    transform var(--ab-fast) var(--ab-ease-out);
+}
+.ab-telemetry-card:hover,
+.ab-output-card:hover,
+.ab-global-output:hover,
+.ab-needs-you-card:hover,
+.ab-handoff-chip:hover,
+.ab-global-execution:hover {
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+}
+.ab-global-execution-live {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 8%, transparent), 0 16px 48px color-mix(in srgb, var(--primary) 7%, transparent);
+}
+
+.ab-handoff-chip-live {
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: color-mix(in srgb, var(--primary) 3%, var(--background));
+}
+.ab-handoff-arrow {
+  display: inline-block;
+  min-width: .8rem;
+  text-align: center;
+}
+.ab-handoff-arrow-live {
+  animation: ab-handoff-nudge 1.25s var(--ab-ease-soft) infinite;
+}
+@keyframes ab-handoff-nudge {
+  0%,100% { transform: translateX(0); opacity: .55; }
+  50% { transform: translateX(3px); opacity: 1; }
+}
+
+.ab-output-dock,
+.ab-global-output-dock,
+.ab-needs-you,
+.ab-handoff-rail {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 3%, transparent), 0 14px 42px color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.ab-constellation { box-shadow: 0 18px 60px color-mix(in srgb, var(--foreground) 8%, transparent); }
+.ab-graph-edge {
+  stroke: color-mix(in srgb, var(--border) 85%, transparent);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.ab-graph-edge-active {
+  stroke: color-mix(in srgb, var(--primary) 68%, transparent);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 7;
+  animation: ab-edge-flow 1.6s linear infinite;
+}
+@keyframes ab-edge-flow { to { stroke-dashoffset: -24; } }
+.ab-graph-node {
+  transition:
+    border-color var(--ab-fast) var(--ab-ease-out),
+    box-shadow var(--ab-fast) var(--ab-ease-out),
+    transform var(--ab-fast) var(--ab-ease-out);
+  box-shadow: 0 7px 22px color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+.ab-graph-node:hover { z-index: 4; transform: translate(-50%, -50%) scale(1.035); box-shadow: 0 12px 34px color-mix(in srgb, var(--foreground) 15%, transparent); }
+.ab-graph-node-active { border-color: color-mix(in srgb, var(--primary) 58%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent), 0 10px 30px color-mix(in srgb, var(--primary) 13%, transparent); }
+.ab-graph-node-waiting { border-color: color-mix(in srgb, #f59e0b 55%, var(--border)); }
+.ab-graph-node-failed { border-color: color-mix(in srgb, var(--destructive) 60%, var(--border)); }
+.ab-graph-node-complete { border-color: color-mix(in srgb, #10b981 30%, var(--border)); opacity: .86; }
+.ab-graph-node-idle { opacity: .82; }
+
+@media (max-width: 640px) {
+  .ab-context-hud { grid-template-columns: auto 1fr; }
+  .ab-context-hud > :last-child { grid-column: 1 / -1; text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-context-fill,
+  .ab-mode-button,
+  .ab-telemetry-card,
+  .ab-output-card,
+  .ab-global-output,
+  .ab-needs-you-card,
+  .ab-handoff-chip,
+  .ab-global-execution,
+  .ab-graph-node,
+  .ab-graph-edge-active,
+  .ab-handoff-arrow-live { transition: none !important; animation: none !important; }
+
+  /* Shared segmented-pill press (mode buttons, global tabs, replay speed) --
+     same kill-switch shape as .ab-press in the baseline block. */
+  .ab-mode-button,
+  .ab-mode-button:active,
+  .ab-global-tab,
+  .ab-global-tab:active,
+  .ab-replay-speed,
+  .ab-replay-speed:active {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  /* Drop only the hover scale -- the base transform is this node's
+     positioning (translate -50%,-50%), so it must survive. */
+  .ab-graph-node:hover { transform: translate(-50%, -50%) !important; }
+}
+
+[data-motion="reduced"] .ab-context-fill,
+[data-motion="reduced"] .ab-mode-button,
+[data-motion="reduced"] .ab-telemetry-card,
+[data-motion="reduced"] .ab-output-card,
+[data-motion="reduced"] .ab-global-output,
+[data-motion="reduced"] .ab-needs-you-card,
+[data-motion="reduced"] .ab-handoff-chip,
+[data-motion="reduced"] .ab-global-execution,
+[data-motion="reduced"] .ab-graph-node,
+[data-motion="reduced"] .ab-graph-edge-active,
+[data-motion="reduced"] .ab-handoff-arrow-live { transition: none !important; animation: none !important; }
+
+/* Shared segmented-pill press -- mirrors the media-query block above. */
+[data-motion="reduced"] .ab-mode-button,
+[data-motion="reduced"] .ab-mode-button:active,
+[data-motion="reduced"] .ab-global-tab,
+[data-motion="reduced"] .ab-global-tab:active,
+[data-motion="reduced"] .ab-replay-speed,
+[data-motion="reduced"] .ab-replay-speed:active {
+  transition: none !important;
+  transform: none !important;
+}
+
+/* Hover scale only -- positioning transform preserved (see above). */
+[data-motion="reduced"] .ab-graph-node:hover { transform: translate(-50%, -50%) !important; }
+
+/* --- Batch 3: History / Replay / Model Lab / Galaxy bridge --- */
+.ab-global-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 4%, transparent), 0 10px 34px color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+/* Chrome and press language live with the shared segmented-pill rule in the
+   Batch 2 block above; only the per-view dimensions differ here. */
+.ab-global-tab,
+.ab-replay-speed {
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+}
+.ab-global-tab { height: 1.75rem; padding: 0 .68rem; }
+.ab-replay-speed { height: 1.55rem; padding: 0 .45rem; font-size: 9px; }
+.ab-global-tab-active,
+.ab-replay-speed-active {
+  color: var(--foreground);
+  background: var(--background);
+  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--foreground) 13%, transparent), inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+}
+
+.ab-execution-search:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.ab-history-run,
+.ab-compare-card,
+.ab-model-row,
+.ab-replay-stage,
+.ab-replay-row {
+  transition:
+    border-color var(--ab-fast) var(--ab-ease-out),
+    background var(--ab-fast) var(--ab-ease-out),
+    box-shadow var(--ab-fast) var(--ab-ease-out),
+    transform var(--ab-fast) var(--ab-ease-out),
+    opacity var(--ab-fast) var(--ab-ease-out);
+}
+.ab-history-run:hover,
+.ab-compare-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 26%, var(--border));
+}
+.ab-history-run-selected {
+  background: color-mix(in srgb, var(--primary) 4%, var(--background));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 8%, transparent), 0 12px 36px color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.ab-model-row:hover { background: color-mix(in srgb, var(--primary) 3%, transparent); }
+
+.ab-replay-stage {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 4%, transparent), 0 18px 52px color-mix(in srgb, var(--primary) 5%, transparent);
+}
+.ab-replay-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--primary) 7%, transparent), transparent 42%);
+}
+.ab-replay-orb { position: relative; z-index: 1; }
+.ab-replay-orb-live { animation: ab-replay-orbit 1.8s var(--ab-ease-soft) infinite; }
+@keyframes ab-replay-orbit {
+  0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 18%, transparent); transform: scale(1); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--primary) 0%, transparent); transform: scale(1.035); }
+}
+
+.ab-replay-track {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 75%, transparent);
+}
+.ab-replay-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 55%, transparent), var(--primary));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--primary) 24%, transparent);
+  transition: width var(--ab-smooth) var(--ab-ease-soft);
+}
+.ab-replay-range { accent-color: var(--primary); cursor: pointer; }
+.ab-replay-row-current {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.ab-galaxy-ping { animation: ab-galaxy-ping 700ms var(--ab-ease-out) both; }
+@keyframes ab-galaxy-ping {
+  0% { transform: scale(.75) rotate(-8deg); opacity: .45; }
+  50% { transform: scale(1.25) rotate(5deg); opacity: 1; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--primary) 60%, transparent)); }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+.ab-view-enter { animation: ab-view-enter var(--ab-reveal) var(--ab-ease-out) both; }
+@keyframes ab-view-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* iCandy pass: a genuinely one-shot sheen that fires when a card becomes
+   live, then never again. It used to loop `infinite` on every live card at
+   once, which made ambient decoration compete with the real status signal
+   (the breathing live dot) on a board where several agents run in parallel.
+   As a one-shot it reads as an arrival accent for the state change instead.
+   The old 4.8s loop spent 0-65% idle purely to space out repeats; the sweep
+   itself occupied the last 35% (~1.68s), so the keyframes are rescaled to
+   that window at 1.6s and the travel speed is essentially unchanged. */
+.ab-global-execution-live::before,
+.ab-handoff-chip-live::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -35%;
+  width: 28%;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent, color-mix(in srgb, var(--primary) 7%, transparent), transparent);
+  transform: skewX(-10deg);
+  animation: ab-icandy-sheen 1.6s var(--ab-ease-soft) both;
+}
+.ab-global-execution-live,
+.ab-handoff-chip-live { position: relative; overflow: hidden; }
+@keyframes ab-icandy-sheen {
+  0% { transform: translateX(0) skewX(-10deg); opacity: 0; }
+  20% { opacity: 1; }
+  66% { opacity: .5; }
+  100% { transform: translateX(560%) skewX(-10deg); opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  .ab-global-tabs { position: static; }
+  .ab-execution-search { order: 2; flex-basis: 100%; min-width: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-global-tab,
+  .ab-replay-speed,
+  .ab-history-run,
+  .ab-compare-card,
+  .ab-model-row,
+  .ab-replay-stage,
+  .ab-replay-row,
+  .ab-replay-fill,
+  .ab-replay-orb-live,
+  .ab-galaxy-ping,
+  .ab-view-enter,
+  .ab-global-execution-live::before,
+  .ab-handoff-chip-live::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+[data-motion="reduced"] .ab-global-tab,
+[data-motion="reduced"] .ab-replay-speed,
+[data-motion="reduced"] .ab-history-run,
+[data-motion="reduced"] .ab-compare-card,
+[data-motion="reduced"] .ab-model-row,
+[data-motion="reduced"] .ab-replay-stage,
+[data-motion="reduced"] .ab-replay-row,
+[data-motion="reduced"] .ab-replay-fill,
+[data-motion="reduced"] .ab-replay-orb-live,
+[data-motion="reduced"] .ab-galaxy-ping,
+[data-motion="reduced"] .ab-view-enter,
+[data-motion="reduced"] .ab-global-execution-live::before,
+[data-motion="reduced"] .ab-handoff-chip-live::before {
+  transition: none !important;
+  animation: none !important;
+}

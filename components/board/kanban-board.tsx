@@ -7,6 +7,8 @@ import { useMemo } from "react";
 import type { BoardCard, BoardColumn, BoardSnapshot } from "@/contract/rpc";
 import { BoardCardView } from "@/components/board/board-card-view";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
+import { galaxyExecutionKeyForBoard } from "@/lib/galaxy-key";
+import { cn } from "@/lib/utils";
 
 const COLUMNS: ReadonlyArray<{ id: BoardColumn; title: string; hint: string }> = [
   { id: "plan", title: "PLAN / QUEUED", hint: "Not started, queued, or waiting" },
@@ -14,8 +16,20 @@ const COLUMNS: ReadonlyArray<{ id: BoardColumn; title: string; hint: string }> =
   { id: "output", title: "OUTPUTS / DONE", hint: "Finished, failed, interrupted" },
 ];
 
-export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: number }) {
+export function KanbanBoard({
+  snapshot,
+  now,
+  hideColumns = [],
+}: {
+  snapshot: BoardSnapshot;
+  now: number;
+  /** Hide columns already covered by Mission Control chrome (e.g. Output dock). */
+  hideColumns?: readonly BoardColumn[];
+}) {
   const reducedMotion = usePrefersReducedMotion();
+  const hidden = useMemo(() => new Set(hideColumns), [hideColumns]);
+  const columns = useMemo(() => COLUMNS.filter((column) => !hidden.has(column.id)), [hidden]);
+  const executionKey = galaxyExecutionKeyForBoard(snapshot.root.threadId);
   const byColumn = useMemo(() => {
     const map = new Map<BoardColumn, BoardCard[]>([
       ["plan", []],
@@ -32,9 +46,12 @@ export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: n
     <div
       data-testid="kanban-board"
       data-motion={reducedMotion ? "reduced" : "full"}
-      className="grid gap-3 md:grid-cols-3"
+      className={cn(
+        "grid gap-3",
+        columns.length >= 3 ? "md:grid-cols-3" : columns.length === 2 ? "md:grid-cols-2" : "md:grid-cols-1",
+      )}
     >
-      {COLUMNS.map((column) => {
+      {columns.map((column) => {
         const cards = byColumn.get(column.id) ?? [];
         return (
           <section key={column.id} aria-label={column.title} className="min-w-0">
@@ -60,6 +77,7 @@ export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: n
                     liveTreatment
                     reducedMotion={reducedMotion}
                     enterDelayMs={Math.min(index, 5) * 35}
+                    executionKey={executionKey}
                   />
                 ))}
               </div>

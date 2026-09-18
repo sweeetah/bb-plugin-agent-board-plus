@@ -201,6 +201,13 @@ export function formatElapsed(ms: number): string {
   return `${seconds}s`;
 }
 
+/** Compact display for token/tool counts: 1_250 → "1k", 2_400_000 → "2.4m". */
+export function compactNumber(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}m`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return value.toLocaleString();
+}
+
 /**
  * Live elapsed for a card between authoritative snapshots: use durationMs
  * when the work finished, otherwise clock from startedAt against `now`.

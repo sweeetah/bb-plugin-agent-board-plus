@@ -80,9 +80,9 @@ describe("global operations rendering", () => {
 
   it("renders zero active work without losing the attention-first hierarchy", async () => {
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], counts: { active: 0, waiting: 0, attention: 0, recent: 0, failures: 0 } }) } });
-    expect(await slot.findByText("Nothing currently requires your attention.")).toBeTruthy();
-    expect(slot.getByText("No active executions.")).toBeTruthy();
-    expect(slot.getByText("No recent completions in the bounded window.")).toBeTruthy();
+    expect(await slot.findByText(/Nothing currently requires you/)).toBeTruthy();
+    expect(slot.getByText("No active executions match this lens.")).toBeTruthy();
+    expect(slot.getByText("No recent outputs match this lens in the bounded window.")).toBeTruthy();
     slot.unmount();
   });
 
@@ -510,9 +510,45 @@ describe("attention dismissal UI", () => {
 
   it("keeps the plain empty state when nothing was dismissed", async () => {
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [], counts: { active: 1, waiting: 0, attention: 0, recent: 0, failures: 0 } }) } });
-    expect(await slot.findByText("Nothing currently requires your attention.")).toBeTruthy();
+    expect(await slot.findByText(/Nothing currently requires you/)).toBeTruthy();
     expect(slot.container.textContent).not.toContain("dismissed conditions stay hidden");
     expect(slot.queryByRole("button", { name: /Clear dismissed/ })).toBeNull();
+    slot.unmount();
+  });
+});
+
+describe("history lab comparison selection", () => {
+  const threeRuns = () => snapshot({
+    active: [execution("bb:one"), execution("bb:two"), execution("bb:three")],
+    counts: { active: 3, waiting: 0, attention: 0, recent: 0, failures: 0 },
+  });
+  const selectedRuns = () => Array.from(document.querySelectorAll('[aria-pressed="true"]'));
+
+  it("seeds a default comparison pair when the lab opens", async () => {
+    const slot = mountGlobal({ rpc: { global_dashboard: threeRuns } });
+    await slot.findAllByText("Auth refactor");
+    slot.getByRole("tab", { name: "History" }).click();
+    expect(await slot.findAllByText(/History Lab/)).toBeTruthy();
+    expect(selectedRuns()).toHaveLength(2);
+    slot.unmount();
+  });
+
+  it("keeps a cleared comparison cleared while the live clock ticks", async () => {
+    vi.useFakeTimers();
+    const slot = mountGlobal({ rpc: { global_dashboard: threeRuns } });
+    await vi.runOnlyPendingTimersAsync();
+    slot.getByRole("tab", { name: "History" }).click();
+    await vi.runOnlyPendingTimersAsync();
+
+    // Clear the seeded pair, as a user does when picking a different two.
+    for (const button of selectedRuns()) (button as HTMLElement).click();
+    await vi.runOnlyPendingTimersAsync();
+    expect(selectedRuns()).toHaveLength(0);
+
+    // The 1s clock used to hand the lab fresh array identities every tick,
+    // re-firing the seed effect and snapping the default pair back.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(selectedRuns()).toHaveLength(0);
     slot.unmount();
   });
 });

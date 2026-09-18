@@ -46,6 +46,7 @@ export function BoardCardView({
   liveTreatment = false,
   reducedMotion = false,
   enterDelayMs = 0,
+  executionKey,
 }: {
   card: BoardCard;
   /** Timestamp the timers render against (recomputed by the 1s ticker). */
@@ -56,11 +57,13 @@ export function BoardCardView({
   reducedMotion?: boolean;
   /** Tight, capped stagger offset for the mount-only entrance cascade. */
   enterDelayMs?: number;
+  /** Stable global execution key (`bb:<rootThreadId>`) for timeline correlation. */
+  executionKey?: string;
 }) {
   const navigate = useBbNavigate();
   const systemReducedMotion = usePrefersReducedMotion();
   const noMotion = reducedMotion || systemReducedMotion;
-  const timelineTarget = timelineTargetForCard(card);
+  const timelineTarget = timelineTargetForCard(card, executionKey ?? card.groupKey ?? card.key);
 
   const elapsedMs = cardElapsedMs(card, now);
   const statusGlyph = statusIcon(card.status);

@@ -246,7 +246,7 @@ describe("bounded fetching and caching", () => {
     expect(harness.callsTo("threads.defaultExecutionOptions").length).toBe(modelCalls + 2);
   });
 
-  it("fetches events only for error threads and output only for idle ones", async () => {
+  it("fetches events for every observed thread and output only for idle ones", async () => {
     const overrides = twoThreadOverrides();
     (overrides.threads as Record<string, unknown>).get = async () =>
       thread("thr_root", { status: "error" });
@@ -254,7 +254,8 @@ describe("bounded fetching and caching", () => {
     const snap = await collector.snapshot("thr_root");
 
     expect(snap.cards.find((card) => card.isRoot)!.errorPreview).toBe("boom");
-    expect(harness.callsTo("threads.events.list").length).toBe(1); // root only
+    // Root + child both get an events tail so tokenUsage can populate telemetry.
+    expect(harness.callsTo("threads.events.list").length).toBe(2);
     expect(harness.callsTo("threads.output").length).toBe(1); // the idle child
   });
 

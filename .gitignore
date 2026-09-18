@@ -17,3 +17,6 @@ coverage/
 evidence/
 playwright-report/
 test-results/
+
+# Mission Control apply backups
+.mission-control-backup-*/

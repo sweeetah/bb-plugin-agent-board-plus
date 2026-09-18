@@ -128,6 +128,7 @@ export class BoardCollector {
     this.snapshotCache.clear();
     this.globalSnapshotCache = null;
     this.executionTimelineCache.clear();
+    this.providersCache = null;
     this.redteam.invalidate();
   }
 
@@ -325,11 +326,12 @@ export class BoardCollector {
       if (!timeline) continue;
       const isRoot = row.id === rootThreadId;
       const needsOutput = row.status === "idle" || (!isRoot && row.status === "error");
-      const needsEvents = row.status === "error";
+      // Events carry cumulative tokenUsage; fetch for every observed thread so
+      // Mission Control can show truthful token totals when BB exposes them.
       const [model, output, events, queuedMessages] = await Promise.all([
         this.modelOf(row.id),
         needsOutput ? this.outputOf(row.id) : Promise.resolve(null),
-        needsEvents ? this.eventsTail(row.id) : Promise.resolve(undefined),
+        this.eventsTail(row.id),
         (row.queuedMessageCount ?? 0) > 0
           ? this.queuedMessagesOf(row.id)
           : Promise.resolve(undefined),
@@ -498,7 +500,7 @@ export class BoardCollector {
       const [model, output, events, queuedMessages] = await Promise.all([
         this.modelOf(representative.id),
         status === "completed" ? this.outputOf(representative.id) : Promise.resolve(null),
-        status === "failed" ? this.eventsTail(representative.id) : Promise.resolve(undefined),
+        this.eventsTail(representative.id),
         (representative.queuedMessageCount ?? 0) > 0
           ? this.queuedMessagesOf(representative.id)
           : Promise.resolve(undefined),

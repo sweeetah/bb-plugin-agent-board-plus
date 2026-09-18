@@ -2,15 +2,20 @@
 // Frontend tests: render the threadPanelAction slot through the official
 // plugin app testing harness — columns/cards, realtime signal refetch,
 // reconnect reconcile, navigation, loading/error/empty states.
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { loadPluginApp, renderSlot, type CapturedPluginApp, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { BoardCard, BoardSnapshot, ExecutionTimeline } from "@/contract/rpc";
 import { BOARD_CHANGED_CHANNEL } from "@/contract/rpc";
 
 let app: CapturedPluginApp;
+const slots: RenderedSlot[] = [];
 
 beforeEach(async () => {
   app = await loadPluginApp(() => import("../app"));
+});
+
+afterEach(() => {
+  for (const slot of slots.splice(0)) slot.unmount();
 });
 
 function card(kind: BoardCard["kind"], title: string, overrides: Partial<BoardCard> = {}): BoardCard {
@@ -85,6 +90,8 @@ function snapshotFixture(overrides: Partial<BoardSnapshot> = {}): BoardSnapshot 
         isRoot: true,
       }),
       card("workflow-agent", "Auth review", {
+        // Intentionally unlinked (no parentKey) so this fixture stays in
+        // multi-execution Kanban mode. Live BB normalizer always sets parentKey.
         key: "agent:1",
         status: "running",
         column: "active",
@@ -136,11 +143,13 @@ function mountBoard(
   options: Parameters<typeof renderSlot>[2] = {},
 ): RenderedSlot {
   const registration = app.threadPanelActions[0]!;
-  return renderSlot(
+  const slot = renderSlot(
     { component: registration.component },
     { threadId: "thr_root", params: null } as never,
     options,
   );
+  slots.push(slot);
+  return slot;
 }
 
 function kanbanSnapshot(cards: BoardCard[]): BoardSnapshot {
@@ -184,17 +193,21 @@ describe("board rendering", () => {
     });
 
     expect(await slot.findAllByText("PLAN / QUEUED")).toBeTruthy();
-    expect(slot.getByText("ACTIVE AGENTS")).toBeTruthy();
-    expect(slot.getByText("OUTPUTS / DONE")).toBeTruthy();
+    expect(slot.getAllByText("ACTIVE AGENTS").length).toBeGreaterThan(0);
+    // Mission Control moves terminal cards into the Output dock (Kanban OUTPUT column hidden).
+    expect(slot.queryAllByText("OUTPUTS / DONE")).toHaveLength(0);
+    expect(slot.getByLabelText("Output dock")).toBeTruthy();
 
     expect(await slot.findAllByText("Refactor the auth flow")).toBeTruthy();
-    expect(slot.getByText("Auth review")).toBeTruthy();
-    expect(slot.getByText("Write migration")).toBeTruthy();
-    expect(slot.getByText("Fix the flaky test")).toBeTruthy();
+    expect(slot.getAllByText("Auth review").length).toBeGreaterThan(0);
+    expect(slot.getAllByText("Write migration").length).toBeGreaterThan(0);
+    expect(slot.getAllByText("Fix the flaky test").length).toBeGreaterThan(0);
     expect(slot.getAllByText("qwen3-coder:30b").length).toBeGreaterThan(0);
 
-    // Live indicator reflects the connection state.
-    expect(slot.getByTitle("Realtime: connected").textContent).toContain("Live");
+    // The header's liveness cue is the running-count badge; the old
+    // Refresh / realtime-status control was removed (see commit e05ce3c).
+    expect(slot.getAllByText(/\d+ live/).length).toBeGreaterThan(0);
+    expect(slot.queryByRole("button", { name: /refresh/i })).toBeNull();
 
     slot.unmount();
   });
@@ -205,17 +218,17 @@ describe("board rendering", () => {
     });
     await slot.findAllByText("Refactor the auth flow");
 
-    const planColumn = slot.getByRole("region", { name: "PLAN / QUEUED" });
+    const planColumn = slot.getAllByRole("region", { name: "PLAN / QUEUED" })[0]!;
     expect(planColumn.textContent).toContain("Write migration");
     expect(planColumn.textContent).toContain("Run the tests");
 
-    const activeColumn = slot.getByRole("region", { name: "ACTIVE AGENTS" });
+    const activeColumn = slot.getAllByRole("region", { name: "ACTIVE AGENTS" })[0]!;
     expect(activeColumn.textContent).toContain("Auth review");
     expect(activeColumn.textContent).toContain("Editing src/auth.ts");
 
-    const outputColumn = slot.getByRole("region", { name: "OUTPUTS / DONE" });
-    expect(outputColumn.textContent).toContain("Fix the flaky test");
-    expect(outputColumn.textContent).toContain("All 12 tests pass.");
+    const outputDock = slot.getByLabelText("Output dock");
+    expect(outputDock.textContent).toContain("Fix the flaky test");
+    expect(outputDock.textContent).toContain("All 12 tests pass.");
 
     slot.unmount();
   });
@@ -225,11 +238,12 @@ describe("board rendering", () => {
       rpc: { board_snapshot: () => snapshotFixture() },
     });
     await slot.findAllByText("Refactor the auth flow");
-    // Goal line carries the usage share of the 40k budget.
-    expect(slot.getByText(/Goal:/)).toBeTruthy();
-    expect(slot.getByText(/30% budget/)).toBeTruthy();
-    // Context window bar shows the used share of 128k.
-    expect(slot.getByText(/ctx 4%/)).toBeTruthy();
+    // Mission line carries the usage share of the 40k budget.
+    expect(slot.getAllByText(/Mission:/).length).toBeGreaterThan(0);
+    expect(slot.getAllByText(/30% budget/).length).toBeGreaterThan(0);
+    // Context Health HUD shows the used share of 128k.
+    expect(slot.getByLabelText(/Context window 4% used/)).toBeTruthy();
+    expect(slot.getByText("Healthy")).toBeTruthy();
     slot.unmount();
   });
 
@@ -237,7 +251,7 @@ describe("board rendering", () => {
     const slot = mountBoard({
       rpc: { board_snapshot: () => snapshotFixture({ partial: true }) },
     });
-    expect(await slot.findByText(/truncated/i)).toBeTruthy();
+    expect(await slot.findByText(/partial tree/i)).toBeTruthy();
     slot.unmount();
   });
 });
@@ -316,7 +330,7 @@ describe("states", () => {
     const slot = mountBoard({
       rpc: { board_snapshot: () => gate },
     });
-    expect(slot.getByText("Loading the board…")).toBeTruthy();
+    expect(slot.getByText("Loading mission telemetry…")).toBeTruthy();
 
     release(snapshotFixture());
     await slot.findAllByText("Refactor the auth flow");
@@ -357,8 +371,7 @@ describe("navigation", () => {
     });
     await slot.findAllByText("Fix the flaky test");
 
-    const openButtons = slot.getAllByLabelText("Open this thread in the main panel");
-    openButtons.at(-1)!.click();
+    slot.getByLabelText("Open Fix the flaky test in the main panel").click();
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toThread",
       threadId: "thr_child",
@@ -380,7 +393,7 @@ describe("Kanban live execution treatment", () => {
     });
     const slot = mountBoard({ rpc: { board_snapshot: () => kanbanSnapshot([active]) } });
 
-    const board = await slot.findByTestId("kanban-board");
+    const board = (await slot.findAllByTestId("kanban-board"))[0]!;
     const activeCard = board.querySelector('[data-card-status="running"]')!;
     expect(activeCard.getAttribute("data-live-state")).toBe("executing");
     expect(activeCard.querySelector('[data-testid="kanban-live-indicator"]')?.textContent).toBe("Live");
@@ -409,7 +422,7 @@ describe("Kanban live execution treatment", () => {
     ];
     const slot = mountBoard({ rpc: { board_snapshot: () => kanbanSnapshot(cards) } });
 
-    const board = await slot.findByTestId("kanban-board");
+    const board = (await slot.findAllByTestId("kanban-board"))[0]!;
     const strips = slot.getAllByTestId("kanban-live-strip");
     expect(slot.getAllByTestId("kanban-live-indicator")).toHaveLength(2);
     expect(strips).toHaveLength(2);
@@ -430,13 +443,22 @@ describe("Kanban live execution treatment", () => {
       status,
       column,
       planStatus: status === "queued" ? "pending" : null,
+      outputPreview: column === "output" ? "Done safely." : null,
     });
     const slot = mountBoard({ rpc: { board_snapshot: () => kanbanSnapshot([item]) } });
 
-    const board = await slot.findByTestId("kanban-board");
-    expect(board.querySelector('[data-card-status]')?.getAttribute("data-live-state")).toBe("static");
-    expect(slot.queryByTestId("kanban-live-indicator")).toBeNull();
-    expect(slot.queryByTestId("kanban-live-strip")).toBeNull();
+    if (column === "output") {
+      // Mission Control parks terminal cards in the Output dock (Kanban OUTPUT hidden).
+      const dock = await slot.findByLabelText("Output dock");
+      expect(dock.textContent).toContain(`A ${status} card`);
+      expect(slot.queryByTestId("kanban-live-indicator")).toBeNull();
+      expect(slot.queryByTestId("kanban-live-strip")).toBeNull();
+    } else {
+      const board = (await slot.findAllByTestId("kanban-board"))[0]!;
+      expect(board.querySelector('[data-card-status]')?.getAttribute("data-live-state")).toBe("static");
+      expect(slot.queryByTestId("kanban-live-indicator")).toBeNull();
+      expect(slot.queryByTestId("kanban-live-strip")).toBeNull();
+    }
 
     slot.unmount();
   });
@@ -450,7 +472,7 @@ describe("Kanban live execution treatment", () => {
     });
     const slot = mountBoard({ rpc: { board_snapshot: () => kanbanSnapshot([waiting]) } });
 
-    const board = await slot.findByTestId("kanban-board");
+    const board = (await slot.findAllByTestId("kanban-board"))[0]!;
     expect(board.textContent).toContain("Waiting for approval");
     expect(board.querySelector('[data-card-status="waiting"]')?.getAttribute("data-live-state")).toBe("static");
     expect(slot.queryByTestId("kanban-live-strip")).toBeNull();
@@ -476,10 +498,10 @@ describe("Kanban live execution treatment", () => {
     });
     await slot.findByTestId("kanban-live-strip");
 
-    slot.getByRole("button", { name: "Open this thread in the main panel" }).click();
+    slot.getAllByRole("button", { name: "Open this thread in the main panel" })[0]!.click();
     expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_actions" });
     expect(slot.inspection.rpcCalls.filter((call) => call.method === "execution_timeline")).toHaveLength(0);
-    slot.getByRole("button", { name: "Open timeline for Inspect package" }).click();
+    slot.getAllByRole("button", { name: "Open timeline for Inspect package" })[0]!.click();
     expect(await slot.findByText("Read file completed")).toBeTruthy();
     expect(slot.getByText(/read_file · package.json/)).toBeTruthy();
     expect(slot.inspection.rpcCalls.filter((call) => call.method === "execution_timeline")).toHaveLength(1);
@@ -617,10 +639,11 @@ describe("single-agent focus mode", () => {
     expect(recent.textContent).toContain("src/dispatcher.js");
     expect(recent.textContent).toContain("ago");
 
-    // Completed work with its real summary; up next with the queue.
-    const completed = slot.getByTestId("focus-completed");
-    expect(completed.textContent).toContain("Reconnaissance");
-    expect(completed.textContent).toContain("3 entry points; 1 web app");
+    // Mission Control parks completed work in Output dock (Focus Completed is hidden).
+    expect(slot.queryByTestId("focus-completed")).toBeNull();
+    const outputDock = slot.getByLabelText("Output dock");
+    expect(outputDock.textContent).toContain("Reconnaissance");
+    expect(outputDock.textContent).toContain("3 entry points; 1 web app");
     expect(slot.getByTestId("focus-up-next").textContent).toContain("Web testing");
 
     // No fabricated percentages anywhere in the focus body.
@@ -639,7 +662,7 @@ describe("single-agent focus mode", () => {
     slot.unmount();
   });
 
-  it("shows only truthful hero stats and the latest observed operation", async () => {
+  it("shows only truthful hero stats and the latest observed activity", async () => {
     const slot = mountBoard({ rpc: { board_snapshot: () => scanFocusSnapshot() } });
     await slot.findByTestId("focus-hero");
 
@@ -650,6 +673,7 @@ describe("single-agent focus mode", () => {
     expect(stats.textContent).toContain("Tool calls");
 
     const latest = slot.getByTestId("hero-latest-operation");
+    expect(latest.textContent).toContain("Latest activity");
     expect(latest.textContent).toContain("read_file");
     expect(latest.textContent).toContain("src/dispatcher.js");
 
@@ -698,7 +722,7 @@ describe("single-agent focus mode", () => {
 
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: ["thr_root"] });
 
-    expect(await slot.findByText("ACTIVE AGENTS")).toBeTruthy();
+    expect((await slot.findAllByText("ACTIVE AGENTS")).length).toBeGreaterThan(0);
     expect(slot.queryByTestId("single-agent-focus")).toBeNull();
     expect(slot.getAllByTestId("kanban-live-indicator")).toHaveLength(2);
     expect(slot.getAllByTestId("kanban-live-strip")).toHaveLength(2);
@@ -719,7 +743,7 @@ describe("single-agent focus mode", () => {
     const slot = mountBoard({
       rpc: { board_snapshot: () => (++calls === 1 ? two : scanFocusSnapshot()) },
     });
-    await slot.findByText("ACTIVE AGENTS");
+    await slot.findAllByText("ACTIVE AGENTS");
     expect(slot.getAllByTestId("kanban-live-strip")).toHaveLength(2);
 
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: ["thr_root"] });
@@ -806,7 +830,7 @@ describe("single-agent focus mode", () => {
     // The hero's pipeline is the real plan.
     expect(slot.getByTestId("pipeline-track").textContent).toContain("Write migration");
 
-    slot.getByRole("button", { name: "Open this thread in the main panel" }).click();
+    slot.getAllByRole("button", { name: "Open this thread in the main panel" })[0]!.click();
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toThread",
       threadId: "thr_root",
@@ -816,7 +840,7 @@ describe("single-agent focus mode", () => {
     expect(
       slot.inspection.rpcCalls.filter((call) => call.method === "execution_timeline"),
     ).toHaveLength(0);
-    slot.getByRole("button", { name: "Open timeline for Refactor the auth flow" }).click();
+    slot.getAllByRole("button", { name: "Open timeline for Refactor the auth flow" })[0]!.click();
     expect(await slot.findByText("Read file completed")).toBeTruthy();
     expect(
       slot.inspection.rpcCalls.filter((call) => call.method === "execution_timeline"),
@@ -846,6 +870,44 @@ describe("latestPublicUpdate scoping", () => {
     // renders it: no excerpt element anywhere in the board.
     expect(slot.container.querySelectorAll('[data-part="public-update"]')).toHaveLength(0);
     expect(slot.container.textContent).not.toContain("Scoped boards render per-thread state");
+    slot.unmount();
+  });
+});
+
+describe("output dock de-duplication", () => {
+  function focusWithStrandedFailure(): BoardSnapshot {
+    const base = bbFocusSnapshot();
+    return {
+      ...base,
+      counts: { ...base.counts, failed: 1 },
+      cards: [
+        ...base.cards,
+        card("delegation", "Stranded sub-agent", {
+          key: "delegation:stranded",
+          status: "failed",
+          column: "output",
+          errorPreview: "Provider error — 400",
+        }),
+        // A second terminal card so the dock itself has something to render.
+        card("delegation", "Shipped sub-agent", {
+          key: "delegation:shipped",
+          status: "completed",
+          column: "output",
+          outputPreview: "Done.",
+        }),
+      ],
+    };
+  }
+
+  it("shows a failed card outside the hero's group exactly once", async () => {
+    const slot = mountBoard({ rpc: { board_snapshot: () => focusWithStrandedFailure() } });
+    await slot.findByTestId("single-agent-focus");
+
+    // Focus renders it under "Other activity"; the dock must not repeat it.
+    const dock = slot.getByLabelText("Output dock");
+    expect(dock.textContent).toContain("Shipped sub-agent");
+    expect(dock.textContent).not.toContain("Stranded sub-agent");
+    expect(slot.getAllByText("Stranded sub-agent")).toHaveLength(1);
     slot.unmount();
   });
 });

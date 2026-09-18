@@ -115,8 +115,22 @@ export function timelineTargetForCard(card: BoardCard, executionKey = card.group
   if (card.source === "ollama-fleet" && card.jobId) {
     return { source: "ollama-fleet", executionKey, jobId: card.jobId, title: card.title };
   }
-  if (card.source === "bb" && card.threadId !== null) {
-    return { source: "bb", executionKey, threadId: card.threadId, title: card.title };
+  if (card.source === "bb") {
+    // ACP/Cursor delegations often lack a thr_* child — fall back to parent thread.
+    const parentThreadId =
+      card.parentKey !== null && card.parentKey.startsWith("thread:")
+        ? card.parentKey.slice("thread:".length)
+        : null;
+    const threadId = card.threadId ?? parentThreadId;
+    if (threadId !== null) {
+      const parentFallback = card.threadId === null && parentThreadId !== null;
+      return {
+        source: "bb",
+        executionKey,
+        threadId,
+        title: parentFallback ? `${card.title} · parent thread` : card.title,
+      };
+    }
   }
   if (card.source === "redteam" && card.scanId) {
     return { source: "redteam", executionKey, scanId: card.scanId, title: card.title };

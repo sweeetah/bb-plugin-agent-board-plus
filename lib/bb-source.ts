@@ -99,6 +99,68 @@ export interface NormalizeContext {
   providerLabel: (providerId: string | null) => string | null;
 }
 
+/**
+ * Latest cumulative LLM token total from `thread/tokenUsage/updated` events.
+ * Events tails are newest-first from `threads.events.list({ order: "desc" })`.
+ */
+export function latestTokenUsageTotal(events: readonly ThreadEventRow[] | undefined): number | null {
+  if (events === undefined || events.length === 0) return null;
+  for (const event of events) {
+    if (event.type !== "thread/tokenUsage/updated") continue;
+    const data = event.data as
+      | {
+          tokenUsage?: { total?: { totalTokens?: unknown } };
+          usedTokens?: unknown;
+          totalTokens?: unknown;
+        }
+      | null
+      | undefined;
+    const candidates = [
+      data?.tokenUsage?.total?.totalTokens,
+      data?.totalTokens,
+      data?.usedTokens,
+    ];
+    for (const candidate of candidates) {
+      if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0) {
+        return Math.round(candidate);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Which work kinds count as the agent invoking a tool.
+ *
+ * Exhaustive by construction: the SDK's `workKind` union keys this record, so a
+ * new row kind upstream is a type error here rather than a silent miscount.
+ * Excluded kinds are containers or human-interaction rows, not tool activity —
+ * workflow/plan containers carry their own usage fields, and a delegation is
+ * work performed by *another* agent that owns its own tool counts.
+ */
+const TOOL_LIKE_WORK_KINDS: Record<TimelineWorkRow["workKind"], boolean> = {
+  command: true,
+  tool: true,
+  search: true,
+  "web-search": true,
+  "web-fetch": true,
+  "file-read": true,
+  "file-change": true,
+  "image-view": true,
+  extension: true,
+  "plan-steps": false,
+  delegation: false,
+  question: false,
+  approval: false,
+  workflow: false,
+};
+
+/** Count bounded timeline work rows that represent tool/command activity. */
+export function observedToolCallsFromTimeline(timeline: TimelineResponse): number | null {
+  const count = workRows(timeline.rows).filter((row) => TOOL_LIKE_WORK_KINDS[row.workKind]).length;
+  return count > 0 ? count : null;
+}
+
 // ---------------------------------------------------------------------------
 // Row helpers
 // ---------------------------------------------------------------------------
@@ -472,9 +534,12 @@ export function normalizeThread(
             ? { type: "waiting", message: waitingOn ?? "Execution is waiting" }
             : null;
 
+  const parentThreadId = facts.isRoot ? null : (facts.row.parentThreadId ?? null);
   const threadCard: BoardCard = {
     key: threadKey,
-    parentKey: null,
+    // Match focus-model / handoff / constellation: child threads link to
+    // `thread:<parentThreadId>` so lineage UI can draw parent → child edges.
+    parentKey: parentThreadId !== null ? `thread:${parentThreadId}` : null,
     depth: facts.depth,
     kind: "thread",
     source: "bb",
@@ -504,13 +569,13 @@ export function normalizeThread(
       null,
     latestPublicUpdate: latestPublicUpdate(facts.timeline.rows),
     errorPreview,
-    tokens: null,
-    toolCalls: null,
+    tokens: latestTokenUsageTotal(facts.events),
+    toolCalls: observedToolCallsFromTimeline(facts.timeline),
     waitingOn,
     attention,
     planStatus: null,
     isRoot: facts.isRoot,
-    parentThreadId: facts.isRoot ? null : (facts.row.parentThreadId ?? null),
+    parentThreadId,
   };
   cards.push(threadCard);
 
@@ -775,14 +840,33 @@ function workflowCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
   return cards;
 }
 
+/** Delegation rows may carry a tool call ref in childRef; only thr_* ids are BB threads. */
+function threadIdFromDelegationChildRef(childRef: string | null): string | null {
+  if (childRef === null || !childRef.startsWith("thr_")) return null;
+  return childRef;
+}
+
+/** Prefer a human description; skip ACP's generic "Task: Subagent task" filler. */
+function delegationTitle(description: string | null, childThreadId: string | null): string {
+  const raw = description?.trim() || null;
+  if (raw) {
+    const stripped = raw.replace(/^task:\s*/i, "").trim();
+    const generic = !stripped || /^subagent\s*task$/i.test(stripped);
+    if (!generic) return stripped;
+  }
+  if (childThreadId) return `Delegated · ${childThreadId}`;
+  return "Delegated task";
+}
+
 function delegationCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
   const cards: BoardCard[] = [];
   for (const row of workRows(facts.timeline.rows)) {
     if (row.workKind !== "delegation") continue;
     const delegation = row;
+    const childThreadId = threadIdFromDelegationChildRef(delegation.childRef);
     // A resolvable child thread gets its own live card; skip the duplicate.
     const childObserved =
-      delegation.childRef !== null && facts.childThreadIds.includes(delegation.childRef);
+      childThreadId !== null && facts.childThreadIds.includes(childThreadId);
     if (childObserved) continue;
     const status: BoardCardStatus =
       delegation.status === "completed"
@@ -791,18 +875,20 @@ function delegationCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
           ? "failed"
           : delegation.status === "interrupted"
             ? "interrupted"
-            : "running";
+            : delegation.status === "pending"
+              ? "queued"
+              : "running";
     cards.push({
       key: `delegation:${facts.row.id}:${delegation.id}`,
       parentKey,
       depth: facts.depth + 1,
       kind: "delegation",
       source: "bb",
-      title: delegation.description ?? delegation.childRef ?? "Delegated task",
+      title: delegationTitle(delegation.description ?? null, childThreadId),
       subtitle: delegation.background ? "background delegation" : "delegation",
       status,
       column: columnForStatus(status, "delegation"),
-      threadId: delegation.childRef,
+      threadId: childThreadId,
       providerId: null,
       providerLabel: null,
       model: null,

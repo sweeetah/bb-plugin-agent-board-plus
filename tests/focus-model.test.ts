@@ -244,6 +244,33 @@ describe("buildFocusModel — mode selection", () => {
     ).toBeNull();
   });
 
+  it("falls back to Kanban for parallel active ACP-style delegations under a live root", () => {
+    expect(
+      buildFocusModel(
+        snapshot([
+          card("thread", "Root", {
+            key: "thread:thr_root",
+            threadId: "thr_root",
+            isRoot: true,
+            status: "running",
+          }),
+          card("delegation", "Subagent A", {
+            key: "delegation:1",
+            status: "running",
+            parentKey: "thread:thr_root",
+            threadId: null,
+          }),
+          card("delegation", "Subagent B", {
+            key: "delegation:2",
+            status: "running",
+            parentKey: "thread:thr_root",
+            threadId: null,
+          }),
+        ]),
+      ),
+    ).toBeNull();
+  });
+
   it("focuses root + child linked by parentThreadId (one delegation chain)", () => {
     const model = buildFocusModel(
       snapshot([

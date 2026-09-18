@@ -42,17 +42,17 @@ function global(jobs = [job()]) {
 describe("Fleet worker presentation", () => {
   it("single worker focus shows delegated label, actual model and server", async () => {
     const s = board();
-    await s.findByText("CURRENT DELEGATED WORK");
-    expect(s.getByText("qwen3-coder:30b")).toBeTruthy();
-    expect(s.getByText("Desktop PC")).toBeTruthy();
-    expect(s.getByText("Generating response")).toBeTruthy();
+    await s.findAllByText("CURRENT DELEGATED WORK");
+    expect(s.getAllByText("qwen3-coder:30b").length).toBeGreaterThan(0);
+    expect(s.getAllByText("Desktop PC").length).toBeGreaterThan(0);
+    expect(s.getAllByText("Generating response").length).toBeGreaterThan(0);
   });
   it("multiple workers render individual live Kanban cards", async () => {
     const s = board([
       job(),
       job({ jobId: "j2", label: "Validation review B" }),
     ]);
-    await s.findByTestId("kanban-board");
+    await s.findAllByTestId("kanban-board");
     expect(
       s.container.querySelectorAll(
         '[data-card-source="ollama-fleet"][data-live-state="executing"]',
@@ -70,7 +70,7 @@ describe("Fleet worker presentation", () => {
         }),
         job({ jobId: "j2", label: "Validation review B" }),
       ]);
-      await s.findByText("Validation review B");
+      await s.findAllByText("Validation review B");
       expect(s.container.textContent).toContain("Validation review A");
       if (state === "failed")
         expect(s.container.textContent).toContain("Generation failed");
@@ -115,13 +115,13 @@ describe("Fleet worker presentation", () => {
     const el = s.container.querySelector('[data-part="delegated-workers"]')!;
     expect(el.className).toContain("min-w-0");
     expect(el.className).toContain("max-w-full");
-    expect(el.querySelector(".line-clamp-2")?.className).toContain(
+    expect(el.querySelector(".line-clamp-1")?.className).toContain(
       "[overflow-wrap:anywhere]",
     );
   });
   it("orphan card shows Fleet, actual model/server and LIVE", async () => {
     const s = global([job({ origin: null })]);
-    await s.findByText("Validation review A");
+    await s.findAllByText("Validation review A");
     const card = s.container.querySelector('[data-source="ollama-fleet"]')!;
     expect(card.textContent).toContain("Desktop PC");
     expect(card.textContent).toContain("qwen3-coder:30b");

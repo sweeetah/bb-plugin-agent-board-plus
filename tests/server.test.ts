@@ -225,11 +225,28 @@ describe("watcher wiring", () => {
       type: "changed",
       id: "thr_root",
       changes: ["events-appended"],
-      metadata: { eventTypes: ["item/reasoning/textDelta", "thread/tokenUsage/updated"] },
+      metadata: { eventTypes: ["item/reasoning/textDelta"] },
     });
     await settle();
 
     expect(host.harness.inspection.realtimeSignals).toEqual([]);
+  });
+
+  it("refreshes boards when token usage events arrive", async () => {
+    const { host, changed } = await makeHost();
+    await host.harness.behavior.callRpc("board_snapshot", { threadId: "thr_root" });
+    host.harness.inspection.realtimeSignals.length = 0;
+
+    changed({
+      entity: "thread",
+      type: "changed",
+      id: "thr_root",
+      changes: ["events-appended"],
+      metadata: { eventTypes: ["thread/tokenUsage/updated"] },
+    });
+    await settle();
+
+    expect(host.harness.inspection.realtimeSignals).toHaveLength(1);
   });
 
   it("reacts to lifecycle events for observed threads", async () => {

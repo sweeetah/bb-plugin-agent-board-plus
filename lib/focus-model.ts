@@ -333,6 +333,19 @@ function bySequenceThenKey(a: BoardCard, b: BoardCard): number {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }
 
+/** True when a connected group still has multiple independent live workers. */
+function hasParallelWorkers(group: readonly BoardCard[]): boolean {
+  const activeDelegations = group.filter(
+    (card) => card.kind === "delegation" && isFocusActiveStatus(card.status),
+  );
+  if (activeDelegations.length >= 2) return true;
+  const activeAgents = group.filter(
+    (card) => card.kind === "workflow-agent" && isFocusActiveStatus(card.status),
+  );
+  const agentGroups = new Set(activeAgents.map((card) => card.groupKey ?? card.key));
+  return agentGroups.size >= 2;
+}
+
 /**
  * Derive the single-agent focus model from a normalized snapshot.
  * Returns null whenever the board should stay in multi-agent Kanban mode:
@@ -347,6 +360,9 @@ export function buildFocusModel(snapshot: BoardSnapshot): FocusModel | null {
   const eligible = groups.filter((group) => pickHero(group) !== null);
   if (eligible.length !== 1) return null;
   const group = eligible[0]!;
+  // Parallel ACP/Cursor delegations (or distinct workflows) under one root
+  // are independent workers — keep Kanban so they stay scanable.
+  if (hasParallelWorkers(group)) return null;
   const hero = pickHero(group)!;
   const peers = group
     .filter((card) => card.key !== hero.key)

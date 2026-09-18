@@ -56,8 +56,7 @@ const IGNORED_APPENDED_EVENT_TYPES: ReadonlySet<string> = new Set([
   "item/reasoning/textDelta",
   "item/reasoning/summaryTextDelta",
   "item/agentMessage/delta",
-  "thread/tokenUsage/updated",
-  "thread/contextWindowUsage/updated",
+  // tokenUsage / contextWindowUsage updates MUST refresh Mission Control.
   "provider/rateLimits/updated",
 ]);
 
@@ -176,6 +175,8 @@ export class BoardWatcher {
   private dirtyGlobal = false;
   private globalTouchedAt: number | null = null;
   private readonly lookupAt = new Map<string, number>();
+  /** Thread ids with an in-flight parent lookup (do not stamp lookupAt until done). */
+  private readonly lookupPending = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Pending terminal reconciliation: at most one, replaced by newer terminal flushes. */
   private reconcileTimer: ReturnType<typeof setTimeout> | null = null;
@@ -272,17 +273,29 @@ export class BoardWatcher {
       return;
     }
     const projectId = event.metadata?.projectId ?? null;
-    for (const root of this.candidatesFor(event.id, projectId)) {
+    const candidates = this.candidatesFor(event.id, projectId);
+    const unknown: WatchedRoot[] = [];
+    for (const root of candidates) {
       if (root.threads.has(event.id) || event.id === root.rootThreadId) {
         this.markDirty(root.rootThreadId);
-        continue;
+      } else {
+        unknown.push(root);
       }
-      if (this.lookupRecently(event.id)) continue;
+    }
+    if (unknown.length === 0) return;
+    if (this.lookupInFlightOrRecent(event.id)) return;
+    this.beginLookup(event.id);
+    try {
       const parent = await this.deps.getParent(event.id);
-      if (parent !== null && (root.threads.has(parent) || parent === root.rootThreadId)) {
-        root.threads.add(event.id); // a new descendant appeared
-        this.markDirty(root.rootThreadId);
+      if (parent === null) return;
+      for (const root of unknown) {
+        if (root.threads.has(parent) || parent === root.rootThreadId) {
+          root.threads.add(event.id); // a new descendant appeared
+          this.markDirty(root.rootThreadId);
+        }
       }
+    } finally {
+      this.endLookup(event.id);
     }
   }
 
@@ -298,34 +311,59 @@ export class BoardWatcher {
     if (this.disposed) return;
     if (isTerminalLifecycleKind(kind)) this.dirtyTerminal = true;
     this.markGlobalDirty();
-    for (const root of this.candidatesFor(thread.id, thread.projectId ?? null)) {
+    const candidates = this.candidatesFor(thread.id, thread.projectId ?? null);
+    const unknown: WatchedRoot[] = [];
+    for (const root of candidates) {
       if (root.threads.has(thread.id) || thread.id === root.rootThreadId) {
         this.markDirty(root.rootThreadId);
-        continue;
+      } else {
+        unknown.push(root);
       }
-      const parent = thread.parentThreadId ?? null;
-      if (parent !== null) {
+    }
+    if (unknown.length === 0) return;
+
+    const parent = thread.parentThreadId ?? null;
+    if (parent !== null) {
+      for (const root of unknown) {
         if (root.threads.has(parent) || parent === root.rootThreadId) {
           root.threads.add(thread.id);
           this.markDirty(root.rootThreadId);
         }
-        continue;
       }
-      if (this.lookupRecently(thread.id)) continue;
+      return;
+    }
+
+    if (this.lookupInFlightOrRecent(thread.id)) return;
+    this.beginLookup(thread.id);
+    try {
       const resolved = await this.deps.getParent(thread.id);
-      if (resolved !== null && (root.threads.has(resolved) || resolved === root.rootThreadId)) {
-        root.threads.add(thread.id);
-        this.markDirty(root.rootThreadId);
+      if (resolved === null) return;
+      for (const root of unknown) {
+        if (root.threads.has(resolved) || resolved === root.rootThreadId) {
+          root.threads.add(thread.id);
+          this.markDirty(root.rootThreadId);
+        }
       }
+    } finally {
+      this.endLookup(thread.id);
     }
   }
 
-  private lookupRecently(threadId: string): boolean {
+  /** Skip only when a lookup already finished recently, or one is in flight. */
+  private lookupInFlightOrRecent(threadId: string): boolean {
+    if (this.lookupPending.has(threadId)) return true;
     const at = this.lookupAt.get(threadId);
     const now = this.clock();
-    if (at !== undefined && now - at < this.lookupGapMs) return true;
-    this.lookupAt.set(threadId, now);
-    return false;
+    return at !== undefined && now - at < this.lookupGapMs;
+  }
+
+  private beginLookup(threadId: string): void {
+    this.lookupPending.add(threadId);
+  }
+
+  private endLookup(threadId: string): void {
+    this.lookupPending.delete(threadId);
+    this.lookupAt.set(threadId, this.clock());
   }
 
   private markDirty(rootThreadId: string): void {

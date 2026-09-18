@@ -123,8 +123,8 @@ export function buildGlobalExecution(group: GlobalExecutionGroup): GlobalExecuti
     outputPreview: primary?.outputPreview ?? null,
     latestPublicUpdate,
     errorPreview: primary?.errorPreview ?? null,
-    tokens: primary?.tokens ?? null,
-    toolCalls: primary?.toolCalls ?? null,
+    tokens: aggregateKnownTelemetry(group.cards, "tokens"),
+    toolCalls: aggregateKnownTelemetry(group.cards, "toolCalls"),
     waitingOn: primary?.waitingOn ?? null,
     attention: primary?.attention ?? null,
     planStatus: null,
@@ -144,6 +144,21 @@ export function buildGlobalExecution(group: GlobalExecutionGroup): GlobalExecuti
     activeChildCount: activeChildren.length,
     updatedAt: group.updatedAt,
   };
+}
+
+/**
+ * Prefer thread-level session totals when present (avoids double-counting
+ * workflow-agent breakdowns that are already rolled into tokenUsage events).
+ * Otherwise sum every card that reported a value.
+ */
+function aggregateKnownTelemetry(
+  cards: readonly BoardCard[],
+  field: "tokens" | "toolCalls",
+): number | null {
+  const threads = cards.filter((card) => card.kind === "thread" && card[field] !== null);
+  const pool = threads.length > 0 ? threads : cards.filter((card) => card[field] !== null);
+  if (pool.length === 0) return null;
+  return pool.reduce((sum, card) => sum + (card[field] as number), 0);
 }
 
 /**

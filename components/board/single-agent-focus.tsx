@@ -98,10 +98,13 @@ export function SingleAgentFocus({
   snapshot,
   model,
   now,
+  hideCompleted = false,
 }: {
   snapshot: BoardSnapshot;
   model: FocusModel;
   now: number;
+  /** When Mission Control shows Output dock, hide the duplicate Completed list. */
+  hideCompleted?: boolean;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const navigate = useBbNavigate();
@@ -240,14 +243,24 @@ export function SingleAgentFocus({
             </p>
           ) : null}
 
-          {/* Latest observed operation (tool · target) for the execution. */}
+          {/* Latest observed activity for the execution. */}
           {model.latestOperation !== null ? (
             <p className="mt-2 truncate text-xs text-muted-foreground" data-testid="hero-latest-operation">
-              <span className="font-medium text-foreground/80">Latest operation:</span>{" "}
-              <span className="font-mono">{model.latestOperation.label}</span>
-              {model.latestOperation.detail !== null && model.latestOperation.detail !== "" ? (
-                <span className="font-mono"> · {model.latestOperation.detail}</span>
-              ) : null}
+              <span className="font-medium text-foreground/80">Latest activity:</span>{" "}
+              <span className="font-mono">
+                {model.latestOperation.detail && model.latestOperation.detail !== model.latestOperation.label
+                  ? model.latestOperation.detail
+                  : model.latestOperation.label}
+              </span>
+              {model.latestOperation.detail !== null
+                && model.latestOperation.detail !== ""
+                && model.latestOperation.detail !== model.latestOperation.label
+                && model.latestOperation.label
+                && !model.latestOperation.detail.includes(model.latestOperation.label)
+                ? (
+                  <span className="font-mono"> · {model.latestOperation.label}</span>
+                )
+                : null}
             </p>
           ) : null}
 
@@ -340,9 +353,9 @@ export function SingleAgentFocus({
       </div>
 
       {/* Completed work and up-next queue; sections collapse when empty. */}
-      {model.completed.length > 0 || model.upNext.length > 0 ? (
-        <div className="grid gap-3 md:grid-cols-2">
-          {model.completed.length > 0 ? (
+      {(hideCompleted ? model.upNext.length > 0 : model.completed.length > 0 || model.upNext.length > 0) ? (
+        <div className={cn("grid gap-3", !hideCompleted && model.completed.length > 0 && model.upNext.length > 0 ? "md:grid-cols-2" : undefined)}>
+          {!hideCompleted && model.completed.length > 0 ? (
             <section
               data-testid="focus-completed"
               aria-label="Completed work"
@@ -446,10 +459,10 @@ export function SingleAgentFocus({
           </div>
           <div className="mt-2 space-y-2">
             {model.otherAttention.map((card) => (
-              <BoardCardView key={card.key} card={card} now={now} />
+              <BoardCardView key={card.key} card={card} now={now} executionKey={`bb:${snapshot.root.threadId}`} />
             ))}
             {showOther
-              ? otherRest.map((card) => <BoardCardView key={card.key} card={card} now={now} />)
+              ? otherRest.map((card) => <BoardCardView key={card.key} card={card} now={now} executionKey={`bb:${snapshot.root.threadId}`} />)
               : null}
           </div>
         </section>

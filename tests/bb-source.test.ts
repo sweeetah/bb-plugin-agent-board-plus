@@ -4,7 +4,9 @@ import {
   activityFromEvents,
   latestActivity,
   latestPublicUpdate,
+  latestTokenUsageTotal,
   normalizeThread,
+  observedToolCallsFromTimeline,
   recentActivityFeed,
   threadBoardStatus,
   waitingOnLabel,
@@ -143,6 +145,58 @@ describe("thread card normalization", () => {
     expect(root!.activity?.text).toBe("read_file");
     expect(root!.providerLabel).toBe("Pi");
     expect(root!.model).toBeNull(); // no defaultExecutionOptions in facts
+    expect(root!.toolCalls).toBe(2); // command + tool work rows
+    expect(root!.tokens).toBeNull(); // no tokenUsage events supplied
+  });
+
+  it("maps cumulative tokenUsage events onto the thread card", () => {
+    const events = [
+      eventRow("thread/tokenUsage/updated", {
+        tokenUsage: {
+          last: { totalTokens: 100, inputTokens: 80, outputTokens: 20, cachedInputTokens: 0, reasoningOutputTokens: 0 },
+          total: { totalTokens: 12_500, inputTokens: 10_000, outputTokens: 2_500, cachedInputTokens: 0, reasoningOutputTokens: 0 },
+          modelContextWindow: 128_000,
+        },
+      }),
+    ];
+    const cards = normalizeThread(facts({ events }), ctx, null);
+    const root = cards.find((card) => card.isRoot && card.kind === "thread")!;
+    expect(root.tokens).toBe(12_500);
+    expect(latestTokenUsageTotal(events)).toBe(12_500);
+  });
+
+  it("counts observed timeline work rows as tool calls", () => {
+    const rows = [
+      workRow("command", { command: "npm test" }),
+      workRow("tool", { toolName: "read_file" }),
+      workRow("file-read", { path: "package.json" }),
+    ];
+    const tl = timeline({ rows });
+    expect(observedToolCallsFromTimeline(tl)).toBe(3);
+  });
+
+  it("excludes containers and human-interaction rows from the tool count", () => {
+    // A thread that asked one approval question and delegated the rest did no
+    // tool work of its own — the count must not inflate to 4.
+    const rows = [
+      workRow("plan-steps", { steps: [] }),
+      workRow("delegation", { title: "sub-agent" }),
+      workRow("question", { question: "which branch?" }),
+      workRow("approval", { approvalKind: "file-edit" }),
+    ];
+    expect(observedToolCallsFromTimeline(timeline({ rows }))).toBeNull();
+  });
+
+  it("counts only the tool-like rows when work is mixed", () => {
+    const rows = [
+      workRow("command", { command: "npm test" }),
+      workRow("delegation", { title: "sub-agent" }),
+      workRow("workflow", { title: "workflow" }),
+      workRow("web-search", { queries: ["bb plugin"] }),
+      workRow("approval", { approvalKind: "file-edit" }),
+      workRow("extension", { extensionName: "formatter" }),
+    ];
+    expect(observedToolCallsFromTimeline(timeline({ rows }))).toBe(3);
   });
 
   it("uses turn timing for started/duration when present", () => {
@@ -480,6 +534,39 @@ describe("delegation normalization", () => {
     expect(delegations[1]!.status).toBe("interrupted");
     expect(delegations[1]!.column).toBe("output");
   });
+
+  it("nulls threadId when delegation childRef is not a BB thread id", () => {
+    const rows = [
+      workRow("delegation", {
+        childRef:
+          "call-280088a9-cc84-41c0-8a8b-5d2fd5dd329e-11\nfc_818beb0b-fea7-9cbc-9266-23db76ecda9f_2",
+        description: "Background subagent",
+        background: true,
+        output: "Done.",
+        status: "completed",
+        completedAt: 1_900,
+      }),
+      workRow("delegation", {
+        childRef: "fc_818beb0b-fea7-9cbc-9266-23db76ecda9f_2",
+        description: "Task: Subagent task",
+        background: false,
+        output: null,
+        status: "pending",
+      }),
+    ];
+    const cards = normalizeThread(
+      facts({ timeline: timeline({ rows }), childThreadIds: [] }),
+      ctx,
+      null,
+    );
+    const delegations = cards.filter((card) => card.kind === "delegation");
+    expect(delegations).toHaveLength(2);
+    expect(delegations[0]!.threadId).toBeNull();
+    expect(delegations[0]!.title).toBe("Background subagent");
+    expect(delegations[1]!.threadId).toBeNull();
+    expect(delegations[1]!.title).toBe("Delegated task");
+    expect(delegations[1]!.status).toBe("queued");
+  });
 });
 
 describe("failure and error normalization", () => {
@@ -690,7 +777,15 @@ describe("focus correlation fields (parentThreadId, groupKey, sequence)", () => 
       ctx,
       null,
     );
-    expect(cards.find((card) => card.kind === "thread")!.parentThreadId).toBe("thr_root");
+    const child = cards.find((card) => card.kind === "thread")!;
+    expect(child.parentThreadId).toBe("thr_root");
+    expect(child.parentKey).toBe("thread:thr_root");
+  });
+
+  it("keeps root thread parentKey null", () => {
+    const cards = normalizeThread(facts(), ctx, null);
+    const root = cards.find((card) => card.isRoot)!;
+    expect(root.parentKey).toBeNull();
   });
 
   it("tags plan steps with their plan groupKey and list order", () => {
