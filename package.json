@@ -1,6 +1,6 @@
 {
-  "name": "bb-plugin-agent-board",
-  "version": "0.6.1",
+  "name": "bb-plugin-agent-board-plus",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "test": "vitest run",
@@ -11,7 +11,7 @@
     "bbPluginSdk": ">=0.4.21"
   },
   "bb": {
-    "name": "Agent Board",
+    "name": "Agent Board Plus",
     "description": "Live execution observability for BB agents, models, tools, and delegated workers.",
     "branding": {
       "icon": "Columns"
@@ -72,10 +72,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aaronphifer/bb-plugin-agent-board.git"
+    "url": "git+https://github.com/sweeetah/bb-plugin-agent-board-plus.git"
   },
-  "homepage": "https://github.com/aaronphifer/bb-plugin-agent-board#readme",
+  "homepage": "https://github.com/sweeetah/bb-plugin-agent-board-plus#readme",
   "bugs": {
-    "url": "https://github.com/aaronphifer/bb-plugin-agent-board/issues"
+    "url": "https://github.com/sweeetah/bb-plugin-agent-board-plus/issues"
   }
 }

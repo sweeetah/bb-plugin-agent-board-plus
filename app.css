@@ -14,6 +14,15 @@
  * quieter for a truthful operations board: one shared glow/settle language
  * across the live dot, the active pipeline node, and status transitions;
  * one quiet arrival cascade for new cards and rows.
+ *
+ * Opening the board is staged like an instrument coming online (section 12):
+ * chrome descends into place, telemetry prints in from the left, one signal
+ * sweep crosses the header datum line -- the same "signal" language the
+ * pipeline connectors already speak -- and live content rises from below.
+ * Leaving is the same system read backwards and quicker (sections 13-14):
+ * whole views re-form instead of cutting, and cards that drop out of the
+ * snapshot sink away instead of blinking out. Direction carries the roles:
+ * chrome descends, data rises, readouts print left-to-right.
  */
 
 :root {
@@ -22,9 +31,35 @@
   --ab-quick: 210ms;
   --ab-smooth: 320ms;
   --ab-reveal: 260ms;
+  /* The one long band in the plugin, reserved for the power-on datum sweep:
+     it must outlast the header bands it crosses so the board reads as one
+     instrument charging, not four elements fading in. */
+  --ab-stage: 440ms;
   --ab-ease-out: cubic-bezier(0.19, 0.86, 0.28, 1); /* crisp arrival */
   --ab-ease-spring: cubic-bezier(0.34, 1.42, 0.42, 1); /* soft settle, small overshoot */
   --ab-ease-soft: cubic-bezier(0.4, 0, 0.2, 1); /* ambient/breathing */
+  /* Departure: restrained start, then accelerate away -- nothing decelerates
+     into a resting place it is not going to occupy. */
+  --ab-ease-exit: cubic-bezier(0.45, 0.05, 0.85, 0.9);
+  /* Two stagger grains. `tight` sequences siblings inside one band (premium
+     3-7% of each item's duration); `band` separates the staged bands of the
+     power-on itself. Mirrored in components/ui/motion.ts for the few delays
+     that have to be computed in TSX. */
+  --ab-stagger-tight: 35ms;
+  --ab-stagger-band: 60ms;
+  /* Interaction bands (sections 15-16). Aliases, not new numbers: the
+     pointer language is named by what it does so it can be retuned without
+     disturbing the staging bands above, while still resolving to the same
+     four durations the rest of the board already moves on.
+
+       --ab-hover-in   90ms   a control answers the pointer immediately
+       --ab-hover-out  210ms  and lets go more slowly than it arrived
+       --ab-ring-in    150ms  focus reads as a ring drawn, not a flash
+       --ab-release    210ms  the spring back out of a press */
+  --ab-hover-in: var(--ab-press);
+  --ab-hover-out: var(--ab-quick);
+  --ab-ring-in: var(--ab-fast);
+  --ab-release: var(--ab-quick);
 }
 
 /* BB deliberately does not provide a global preflight to plugin panels. Keep
@@ -315,8 +350,13 @@
   }
 }
 
+/* `--ab-enter-delay` lets a container place its whole subtree in the arrival
+   cascade without every component computing a number: the custom property
+   inherits, so a section's children arrive with (or just after) the section.
+   An inline `animation-delay` still wins where a caller needs a per-item
+   offset it can only know at render time (the Kanban grid). */
 .ab-card-enter {
-  animation: ab-card-enter var(--ab-reveal) var(--ab-ease-out) both;
+  animation: ab-card-enter var(--ab-reveal) var(--ab-ease-out) var(--ab-enter-delay, 0ms) both;
 }
 
 /* --- 9. Status settle: a single confirming pulse when a card/chip's status
@@ -360,7 +400,9 @@
   transition:
     box-shadow var(--ab-smooth) var(--ab-ease-out),
     border-color var(--ab-smooth) var(--ab-ease-out),
-    background-color var(--ab-smooth) var(--ab-ease-out);
+    background-color var(--ab-smooth) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
 }
 
 /* The one focal element per view (single-agent hero, an active global
@@ -395,17 +437,517 @@
   );
 }
 
-/* --- 11. Control press feedback: a quick, confident compress on press and
-         a soft spring back on release -- the same "immediate feedback"
-         language as this studio's iCandy control presses, just applied to
-         Agent Board's own buttons (no runtime dependency on that plugin). */
-.ab-press {
-  transition: transform var(--ab-press) var(--ab-ease-out);
+/* --- 11. (removed) The standalone `.ab-press` primitive lived here. Section
+         15's `.ab-control` superseded it -- same press, plus the hover and
+         focus language -- and nothing consumed `.ab-press` any more. The
+         number is kept so the sections below keep their long-standing
+         names; the press law it documented (travel along the press axis is
+         absolute) is stated in section 16. ------------------------------ */
+
+/* --- 12. Power-on: opening the board is staged, not faded. Three header
+         bands arrive in a tight cascade while one signal sweep crosses the
+         datum line under the header, and the body rises into place as the
+         sweep lands. Each band gets its own duration, travel distance, and
+         direction, so the boot reads as an instrument coming online rather
+         than one preset applied to four elements:
+
+           band 1  chassis   0ms    320ms  descends 5px  (identity + controls)
+           band 2  trace     60ms   260ms  descends 3px  (goal / model / ctx)
+           band 3  readout   120ms  210ms  prints from -4px (the counts row)
+           sweep             60ms   440ms  left -> right, leaves no trace
+           body              90ms   320ms  rises 5px      (section 13)
+
+         Every band is mount-driven, so a row that only exists once its
+         telemetry arrives animates when that telemetry arrives -- the board
+         genuinely fills in, it does not replay a canned intro. ---------- */
+/* Opacity and position are deliberately separate animations on the two most
+   prominent arrivals (the header chassis and the body), so they can run on
+   different curves and different lengths: the element is fully opaque before
+   it has finished travelling, which reads as arriving rather than fading.
+   Everything smaller keeps one combined curve -- differentiating every
+   element would flatten the hierarchy again. */
+@keyframes ab-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-.ab-press:active {
-  transform: scale(0.97);
-  transition-duration: var(--ab-press);
+@keyframes ab-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ab-chassis-in {
+  from {
+    transform: translateY(-5px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes ab-trace-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ab-readout-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* The accent. A narrow primary highlight travels the full header width once
+   and ends at zero opacity, so it decorates nothing and leaves nothing
+   behind. Driven by background-position rather than a translated child so it
+   never needs `overflow: hidden` on the header (which would clip the refresh
+   control's focus ring). One 1px element, one shot, on mount only. */
+@keyframes ab-datum-sweep {
+  0% {
+    opacity: 0;
+    background-position: -30% 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    background-position: 130% 0;
+  }
+}
+
+.ab-boot-chassis {
+  animation:
+    ab-chassis-in var(--ab-smooth) var(--ab-ease-out) both,
+    ab-fade-in var(--ab-reveal) var(--ab-ease-soft) both;
+}
+
+.ab-boot-trace {
+  animation: ab-trace-in var(--ab-reveal) var(--ab-ease-out) var(--ab-stagger-band) both;
+}
+
+.ab-boot-readout {
+  animation: ab-readout-in var(--ab-quick) var(--ab-ease-out) calc(var(--ab-stagger-band) * 2) both;
+}
+
+.ab-boot-datum {
+  position: relative;
+}
+
+.ab-boot-datum::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--primary) 75%, transparent),
+    transparent
+  );
+  background-repeat: no-repeat;
+  background-size: 42% 100%;
+  animation: ab-datum-sweep var(--ab-stage) var(--ab-ease-out) var(--ab-stagger-band) both;
+}
+
+/* Structural labels are chrome, not content: like the header bands they
+   descend into place while the cards beneath them rise. */
+.ab-col-enter {
+  animation: ab-trace-in var(--ab-quick) var(--ab-ease-out) var(--ab-enter-delay, 0ms) both;
+}
+
+/* Arrival cascade inside the focus view: its sections are already ordered by
+   importance, so the delay follows the reading order and then compresses --
+   a capped tail (motion skill 9.2) rather than a delay per section, which
+   would make a busy execution take a second to finish assembling. */
+.ab-stage-cascade > *:nth-child(2) {
+  --ab-enter-delay: var(--ab-stagger-tight);
+}
+
+.ab-stage-cascade > *:nth-child(3) {
+  --ab-enter-delay: calc(var(--ab-stagger-tight) * 2);
+}
+
+.ab-stage-cascade > *:nth-child(n + 4) {
+  --ab-enter-delay: calc(var(--ab-stagger-tight) * 3);
+}
+
+/* --- 13. View re-form: the board flips between the single-agent focus view
+         and the Kanban board at runtime, and moves between loading, empty,
+         error, and populated states. None of those are a cut. The outgoing
+         layout leaves upward and quickly (150ms), then the incoming one
+         rises from below (320ms): hold-then-replace, never a crossfade, so
+         exactly one body is ever on screen and no stale card can sit beside
+         a live one. The opposing directions make the two halves read as one
+         continuous flow rather than two unrelated fades. BB tears plugin
+         panels down instantly on close, so this -- not a closing animation
+         -- is the board's real exit. ------------------------------------ */
+@keyframes ab-view-rise {
+  from {
+    transform: translateY(5px) scale(0.995);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ab-view-sink {
+  from {
+    transform: translateY(0) scale(1);
+  }
+  to {
+    transform: translateY(-4px) scale(0.99);
+  }
+}
+
+/* Arriving: opaque at 260ms, settled at 320ms. Leaving: gone at 90ms while
+   the shape keeps drifting to 150ms -- an exit should stop asking for
+   attention before it stops moving. */
+.ab-view-enter {
+  animation:
+    ab-view-rise var(--ab-smooth) var(--ab-ease-out) var(--ab-view-delay, 90ms) both,
+    ab-fade-in var(--ab-reveal) var(--ab-ease-soft) var(--ab-view-delay, 90ms) both;
+}
+
+/* The first body of a session follows the header bands in (90ms). Every body
+   after that follows an exit instead, and must not leave a gap behind it. */
+.ab-view-relay {
+  --ab-view-delay: 0ms;
+}
+
+.ab-view-exit {
+  animation:
+    ab-view-sink var(--ab-fast) var(--ab-ease-exit) both,
+    ab-fade-out var(--ab-press) var(--ab-ease-exit) both;
+}
+
+/* --- 14. Card departure: a card that drops out of the snapshot (work
+         finished, an agent left the tree, a card moved to another column)
+         sinks and dims instead of vanishing. Shorter than its arrival --
+         260ms in, 150ms out -- because an exit should not ask for attention
+         it no longer deserves. The ghost is inert: React keeps it mounted
+         only for the length of the animation. ------------------------- */
+@keyframes ab-card-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(2px) scale(0.985);
+  }
+}
+
+.ab-card-exit {
+  pointer-events: none;
+  animation: ab-card-exit var(--ab-fast) var(--ab-ease-exit) both;
+}
+
+/* --- 15. Pointer language: the one interaction vocabulary every control
+         shares. Three things answer the pointer, and they deliberately do
+         not take the same time:
+
+           tone   color / background / border    90ms in   210ms out
+           ring   focus-visible box-shadow      150ms in   210ms out
+           press  translateY(1px) scale(.985)   90ms down 210ms back
+
+         Arrival is fast and confident; departure is slower and quieter. A
+         control answers you the moment you reach it, then lets go calmly --
+         the exact inverse of the old `transition-colors hover:duration-0`,
+         which snapped on with no easing at all and eased only on the way
+         out. That inversion is what read as roughness.
+
+         The ring is slower than the tone on purpose: focus should look like
+         a ring being drawn around the control, not a flash fired at it.
+
+         `transition` is a single shorthand, so two classes declaring it on
+         one element means the later rule wins outright and the earlier one
+         silently never runs. (That is why the buttons' `transition-colors`
+         utility never actually animated: the old `.ab-press` overwrote it.)
+         So each role owns ONE complete declaration. ------------------- */
+.ab-control {
+  transition:
+    color var(--ab-hover-out) var(--ab-ease-soft),
+    background-color var(--ab-hover-out) var(--ab-ease-soft),
+    border-color var(--ab-hover-out) var(--ab-ease-soft),
+    text-decoration-color var(--ab-hover-out) var(--ab-ease-soft),
+    box-shadow var(--ab-hover-out) var(--ab-ease-soft),
+    transform var(--ab-release) var(--ab-ease-spring),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+/* Guarded so a tap on a coarse pointer cannot leave a control stuck in the
+   fast "arriving" branch: touch devices get one calm timing in both
+   directions, and the press below still gives them their feedback. */
+@media (hover: hover) {
+  .ab-control:hover {
+    transition:
+      color var(--ab-hover-in) var(--ab-ease-out),
+      background-color var(--ab-hover-in) var(--ab-ease-out),
+      border-color var(--ab-hover-in) var(--ab-ease-out),
+      text-decoration-color var(--ab-hover-in) var(--ab-ease-out),
+      box-shadow var(--ab-hover-in) var(--ab-ease-out),
+      transform var(--ab-release) var(--ab-ease-spring),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+  }
+}
+
+.ab-control:focus-visible {
+  transition:
+    color var(--ab-hover-in) var(--ab-ease-out),
+    background-color var(--ab-hover-in) var(--ab-ease-out),
+    border-color var(--ab-hover-in) var(--ab-ease-out),
+    box-shadow var(--ab-ring-in) var(--ab-ease-out),
+    transform var(--ab-release) var(--ab-ease-spring),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+/* Text fields are excluded from the compression: you click into an input to
+   put a caret in it, and a field that shrinks under the cursor reads as a
+   rejection rather than as feedback. Everything else -- buttons, the
+   checkbox root -- compresses. */
+.ab-control:not(input):not(textarea):not(:disabled):not([aria-disabled="true"]):not([data-disabled]):active {
+  transform: translateY(1px) scale(0.985);
+  transition:
+    color var(--ab-hover-in) var(--ab-ease-out),
+    background-color var(--ab-hover-in) var(--ab-ease-out),
+    border-color var(--ab-hover-in) var(--ab-ease-out),
+    box-shadow var(--ab-hover-in) var(--ab-ease-out),
+    transform var(--ab-hover-in) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+/* --- 16. Clickable surface: a whole card that is itself a button (the
+         global dashboard's execution cards, an attention item). The same
+         pointer language as section 15, re-scaled for a surface twenty
+         times the size. One law governs both tiers: displacement along the
+         press axis is absolute -- 1px for a control, 2px for a card -- and
+         scale is only ever a whisper on top of it, because perceived
+         movement, not the scale factor, is what has to stay constant. A
+         320px card compressed by the control's 1.5% would lurch nearly five
+         pixels, so the card carries its move in the lift instead:
+
+           hover   translate 0 -2px   210ms  spring   lift
+                   shadow spreads     320ms  ease-out depth follows late
+                   border / tint       90ms  ease-out tone answers first
+           focus   outline colour     150ms  ease-out ring is drawn
+           press   translate 0 0       90ms  ease-out lands flat
+                   scale 0.994         90ms  ease-out ~1px of give
+                   shadow flattens     90ms  ease-out contact is instant
+           release back to the lift   210ms  spring
+           leave   settle to rest     320ms  ease-out
+
+         The signature detail is that one asymmetry: the shadow lags the
+         card on the way up (depth catching up with a surface that has
+         already arrived) and snaps on the way down (contact happens all at
+         once). It is the whole difference between a card that rises and a
+         card that is being tweened.
+
+         Depth composes through section 10's shadow slots rather than
+         overwriting them, so a surface can be pressed while it is also the
+         live or attention tier. `--ab-shadow-lift` is this class's own
+         slot; the other three are read with transparent fallbacks so the
+         class also works on a card that carries no `.ab-elevate` at all.
+
+         No transform is declared at rest, deliberately: an identity
+         transform would still make every one of the twenty-plus cards in
+         the grid a containing block for its fixed-position descendants.
+         The card only becomes a composited layer while it is being touched,
+         which is also the only moment that layer earns its cost.
+
+         The lift and the give ride on the INDEPENDENT `translate` and
+         `scale` properties rather than the `transform` shorthand, and that
+         is load-bearing rather than stylistic. Every one of these cards also
+         carries `.ab-card-enter` (section 8), whose `both` fill-mode keeps
+         the arrival keyframe's `transform: translateY(0) scale(1)` applied
+         forever after the animation ends -- and a filling animation outranks
+         normal author declarations in the cascade. Expressed as `transform`,
+         the hover lift would have been silently cancelled on every card that
+         had ever arrived, which is to say all of them. `translate`/`scale`
+         compose with `transform` instead of competing with it, so the two
+         systems stack: a card that is still arriving can be lifted mid-flight.
+
+         Focus is an `outline`, NOT Tailwind's `ring-*`. Tailwind rings are
+         box-shadows, so a `focus-visible:ring-2` utility (specificity 0,2,0)
+         would overwrite this class's whole four-slot box-shadow and flatten
+         the card's elevation the instant it took keyboard focus. The outline
+         sits at `2px solid transparent` at rest and only its colour animates,
+         over `--ab-ring-in` -- the ring reads as drawn, not fired, and matches
+         the mouse hover's arrival rate without ever touching depth.
+
+         Apply with `CLICKABLE_SURFACE_TRANSITION` from components/ui/motion.ts
+         (pair it with `cursor-pointer` only -- this class owns the whole
+         transition declaration AND the focus ring, so drop any
+         `transition-*` and `ring-*` utilities). -------------------------- */
+.ab-press-surface {
+  /* Absolute displacement along the press axis, per the law above. */
+  --ab-lift: 2px;
+  /* Two bands, because one soft cast alone reads as a blur rather than as
+     height -- especially on a light theme where a -14px spread nearly
+     vanishes. A tight contact edge holds the card's silhouette against the
+     background while the wide cast carries the distance. They are one
+     property and therefore one timing; the separation that IS staged in
+     time is tone (90ms border) against depth (320ms shadow). */
+  --ab-shadow-lift: 0 0 0 0 transparent, 0 0 0 0 transparent;
+  box-shadow:
+    var(--ab-shadow-ambient, 0 0 0 0 transparent),
+    var(--ab-shadow-ring, 0 0 0 0 transparent),
+    var(--ab-shadow-glow, 0 0 0 0 transparent),
+    var(--ab-shadow-lift);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    translate var(--ab-smooth) var(--ab-ease-out),
+    scale var(--ab-smooth) var(--ab-ease-out),
+    box-shadow var(--ab-smooth) var(--ab-ease-out),
+    outline-color var(--ab-ring-in) var(--ab-ease-out),
+    border-color var(--ab-hover-out) var(--ab-ease-soft),
+    background-color var(--ab-hover-out) var(--ab-ease-soft),
+    color var(--ab-hover-out) var(--ab-ease-soft),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+@media (hover: hover) {
+  .ab-press-surface:hover {
+    --ab-shadow-lift:
+      0 1px 1px -1px color-mix(in srgb, var(--foreground) 22%, transparent),
+      0 8px 20px -14px color-mix(in srgb, var(--foreground) 45%, transparent);
+    translate: 0 calc(-1 * var(--ab-lift));
+    transition:
+      translate var(--ab-release) var(--ab-ease-spring),
+      scale var(--ab-release) var(--ab-ease-spring),
+      box-shadow var(--ab-smooth) var(--ab-ease-out),
+      outline-color var(--ab-ring-in) var(--ab-ease-out),
+      border-color var(--ab-hover-in) var(--ab-ease-out),
+      background-color var(--ab-hover-in) var(--ab-ease-out),
+      color var(--ab-hover-in) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+  }
+}
+
+.ab-press-surface:focus-visible {
+  outline-color: color-mix(in srgb, var(--primary) 60%, transparent);
+}
+
+.ab-press-surface:not(:disabled):not([aria-disabled="true"]):not([data-disabled]):active {
+  /* The far cast collapses to nothing while the near edge tightens: contact
+     is the wide shadow disappearing, not the whole stack dimming. */
+  --ab-shadow-lift:
+    0 1px 2px -1px color-mix(in srgb, var(--foreground) 34%, transparent),
+    0 0 0 0 transparent;
+  translate: 0 0;
+  scale: 0.994;
+  transition:
+    translate var(--ab-hover-in) var(--ab-ease-out),
+    scale var(--ab-hover-in) var(--ab-ease-out),
+    box-shadow var(--ab-hover-in) var(--ab-ease-out),
+    outline-color var(--ab-ring-in) var(--ab-ease-out),
+    border-color var(--ab-hover-in) var(--ab-ease-out),
+    background-color var(--ab-hover-in) var(--ab-ease-out),
+    color var(--ab-hover-in) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+/* A clickable ROW is a third role, not a small card, and it gets the
+   opposite spatial answer on purpose:
+
+     the focal card  rises to meet the pointer   (-2px, depth follows)
+     the list row    stays put and takes the press (+1px, on click only)
+
+   Two reasons, and both are about the shape of the thing rather than taste.
+   A "Recently completed" row is one of up to twelve stacked 8px apart in a
+   column the pointer crosses in a single flick; if each one lifted as the
+   cursor passed, the list would ripple -- section 15's own rule that a row
+   must not move while you sweep it. And a lift means "this is live and
+   coming toward you", which is a lie about work that has already finished.
+
+   But these rows ARE buttons (they open the thread), and a button that
+   swallows a click without answering is exactly the deadness this whole
+   pass exists to remove. So the row keeps the press half of the language
+   and drops the hover half: tone answers in 90ms, and a click depresses the
+   row 1px into the page and springs back over 210ms. Movement happens only
+   on the one row you are actually pressing, never on the eleven you merely
+   passed.
+
+   A row that is NOT itself clickable needs no class at all: it has no
+   affordance to answer. ------------------------------------------------ */
+.ab-press-row {
+  /* Absolute, into the page: the row is pushed, the card is lifted. */
+  --ab-press-depth: 1px;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    translate var(--ab-release) var(--ab-ease-spring),
+    box-shadow var(--ab-smooth) var(--ab-ease-out),
+    outline-color var(--ab-ring-in) var(--ab-ease-out),
+    border-color var(--ab-fast) var(--ab-ease-soft),
+    background-color var(--ab-fast) var(--ab-ease-soft),
+    color var(--ab-fast) var(--ab-ease-soft),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+}
+
+@media (hover: hover) {
+  .ab-press-row:hover {
+    transition:
+      translate var(--ab-release) var(--ab-ease-spring),
+      box-shadow var(--ab-smooth) var(--ab-ease-out),
+      outline-color var(--ab-ring-in) var(--ab-ease-out),
+      border-color var(--ab-hover-in) var(--ab-ease-out),
+      background-color var(--ab-hover-in) var(--ab-ease-out),
+      color var(--ab-hover-in) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
+  }
+}
+
+.ab-press-row:focus-visible {
+  outline-color: color-mix(in srgb, var(--primary) 60%, transparent);
+}
+
+.ab-press-row:not(:disabled):not([aria-disabled="true"]):not([data-disabled]):active {
+  translate: 0 var(--ab-press-depth);
+  transition:
+    translate var(--ab-hover-in) var(--ab-ease-out),
+    box-shadow var(--ab-hover-in) var(--ab-ease-out),
+    outline-color var(--ab-ring-in) var(--ab-ease-out),
+    border-color var(--ab-hover-in) var(--ab-ease-out),
+    background-color var(--ab-hover-in) var(--ab-ease-out),
+    color var(--ab-hover-in) var(--ab-ease-out),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease);
 }
 
 /* --- Reduced motion: no travel, no sweeps, no slides, no pulsing. Status
@@ -423,7 +965,14 @@
   .ab-fail-in,
   .ab-settle,
   .ab-card-enter,
-  .ab-chip-settle {
+  .ab-chip-settle,
+  .ab-boot-chassis,
+  .ab-boot-trace,
+  .ab-boot-readout,
+  .ab-col-enter,
+  .ab-view-enter,
+  .ab-view-exit,
+  .ab-card-exit {
     animation: none !important;
   }
 
@@ -433,14 +982,47 @@
     opacity: 0.45;
   }
 
-  .ab-connector-signal::after {
+  .ab-connector-signal::after,
+  .ab-boot-datum::after {
     display: none;
   }
 
-  .ab-press,
-  .ab-press:active {
-    transition: none !important;
+  /* Departures become instantaneous rather than "held, then gone": with no
+     animation to play there is nothing for a ghost to wait for, and a
+     lingering copy of a card would read as duplicated state. */
+  .ab-view-exit,
+  .ab-card-exit {
+    display: none !important;
+  }
+
+  /* The pointer language (sections 15-16) keeps its tone: a colour or depth
+     crossfade is not travel, and stripping it would make hover snap harder
+     than it ever did before this work. What goes is every transform -- the
+     press compression and the surface lift -- and the differentiated
+     in/out timings, replaced by one calm 210ms crossfade in both
+     directions. The focus ring keeps its colour transition: it is the one
+     thing here that carries meaning, so it must never become invisible. */
+  .ab-control,
+  .ab-control:hover,
+  .ab-control:focus-visible,
+  .ab-control:active,
+  .ab-press-surface,
+  .ab-press-surface:hover,
+  .ab-press-surface:focus-visible,
+  .ab-press-surface:active,
+  .ab-press-row,
+  .ab-press-row:hover,
+  .ab-press-row:focus-visible,
+  .ab-press-row:active {
     transform: none !important;
+    translate: none !important;
+    scale: none !important;
+    transition:
+      color var(--ab-hover-out) var(--ab-ease-soft),
+      background-color var(--ab-hover-out) var(--ab-ease-soft),
+      border-color var(--ab-hover-out) var(--ab-ease-soft),
+      outline-color var(--ab-hover-out) var(--ab-ease-soft),
+      box-shadow var(--ab-hover-out) var(--ab-ease-soft) !important;
   }
 }
 
@@ -456,7 +1038,14 @@
 [data-motion="reduced"] .ab-fail-in,
 [data-motion="reduced"] .ab-settle,
 [data-motion="reduced"] .ab-card-enter,
-[data-motion="reduced"] .ab-chip-settle {
+[data-motion="reduced"] .ab-chip-settle,
+[data-motion="reduced"] .ab-boot-chassis,
+[data-motion="reduced"] .ab-boot-trace,
+[data-motion="reduced"] .ab-boot-readout,
+[data-motion="reduced"] .ab-col-enter,
+[data-motion="reduced"] .ab-view-enter,
+[data-motion="reduced"] .ab-view-exit,
+[data-motion="reduced"] .ab-card-exit {
   animation: none !important;
 }
 
@@ -466,12 +1055,45 @@
   opacity: 0.45;
 }
 
-[data-motion="reduced"] .ab-connector-signal::after {
+[data-motion="reduced"] .ab-connector-signal::after,
+[data-motion="reduced"] .ab-boot-datum::after {
   display: none;
 }
 
-[data-motion="reduced"] .ab-press,
-[data-motion="reduced"] .ab-press:active {
-  transition: none !important;
-  transform: none !important;
+[data-motion="reduced"] .ab-view-exit,
+[data-motion="reduced"] .ab-card-exit {
+  display: none !important;
 }
+
+/* The pointer language (sections 15-16) keeps its tone: a colour or depth
+   crossfade is not travel, and stripping it would make hover snap harder
+   than it ever did before this work. What goes is every transform -- the
+   press compression and the surface lift -- and the differentiated in/out
+   timings, replaced by one calm 210ms crossfade in both directions. The
+   focus ring keeps its colour transition: it is the one thing here that
+   carries meaning, so it must never become invisible. */
+[data-motion="reduced"] .ab-control,
+[data-motion="reduced"] .ab-control:hover,
+[data-motion="reduced"] .ab-control:focus-visible,
+[data-motion="reduced"] .ab-control:active,
+[data-motion="reduced"] .ab-press-surface,
+[data-motion="reduced"] .ab-press-surface:hover,
+[data-motion="reduced"] .ab-press-surface:focus-visible,
+[data-motion="reduced"] .ab-press-surface:active,
+[data-motion="reduced"] .ab-press-row,
+[data-motion="reduced"] .ab-press-row:hover,
+[data-motion="reduced"] .ab-press-row:focus-visible,
+[data-motion="reduced"] .ab-press-row:active {
+  transform: none !important;
+  translate: none !important;
+  scale: none !important;
+  transition:
+    color var(--ab-hover-out) var(--ab-ease-soft),
+    background-color var(--ab-hover-out) var(--ab-ease-soft),
+    border-color var(--ab-hover-out) var(--ab-ease-soft),
+    outline-color var(--ab-hover-out) var(--ab-ease-soft),
+    box-shadow var(--ab-hover-out) var(--ab-ease-soft),
+    var(--icandy-interaction-transition,
+      scale 380ms ease, translate 300ms ease, filter 300ms ease) !important;
+}
+

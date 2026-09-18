@@ -10,7 +10,7 @@
 // say so instead of lying by omission.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { BoardCard, ExecutionTimeline, ExecutionTimelineInput, GlobalDashboardSnapshot } from "../contract/rpc";
-import { BOARD_LIMITS, columnForStatus, countCards, previewText } from "./board-model";
+import { BOARD_LIMITS, columnForStatus, countCards, isUnattended, previewText } from "./board-model";
 import {
   activityFromEvents,
   normalizeThread,
@@ -738,6 +738,14 @@ function globalSummaryCard(
           ? "Reconnecting to host"
           : null;
   const terminal = status === "completed" || status === "failed" || status === "interrupted";
+  const completedAt = terminal ? row.updatedAt : null;
+  const unattended = isUnattended({
+    status,
+    source: "bb",
+    completedAt,
+    updatedAt: row.updatedAt,
+    lastReadAt: row.lastReadAt ?? null,
+  });
   return {
     key: `thread:${row.id}`,
     parentKey: null,
@@ -753,7 +761,7 @@ function globalSummaryCard(
     providerLabel: ctx.providerLabel(row.providerId ?? null),
     model: null,
     startedAt: row.createdAt,
-    completedAt: terminal ? row.updatedAt : null,
+    completedAt,
     durationMs: terminal ? Math.max(0, row.updatedAt - row.createdAt) : null,
     phaseTitle: null,
     promptPreview: null,
@@ -773,6 +781,7 @@ function globalSummaryCard(
             : status === "waiting"
               ? { type: "waiting", message: waitingOn ?? "Execution is waiting" }
               : null,
+    unattended,
     planStatus: null,
     isRoot,
     parentThreadId: row.parentThreadId ?? null,

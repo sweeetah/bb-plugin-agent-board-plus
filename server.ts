@@ -105,6 +105,18 @@ export default async function plugin(bb: BbPluginApi) {
       collector.invalidateGlobal();
       return { dismissed: 0 };
     },
+    mark_attended: async ({ threadId }) => {
+      // Best effort: the board must still open the thread even if BB refuses
+      // to mark it read (deleted thread, permissions, older host).
+      try {
+        await bb.sdk.threads.markRead({ threadId });
+      } catch {
+        return { marked: false };
+      }
+      // lastReadAt changed, so the derived `unattended` flag has too.
+      collector.invalidateGlobal();
+      return { marked: true };
+    },
   });
 
   // Invalidate open boards on real BB changes (coalesced, no polling).

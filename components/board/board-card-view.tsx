@@ -46,6 +46,7 @@ export function BoardCardView({
   liveTreatment = false,
   reducedMotion = false,
   enterDelayMs = 0,
+  leaving = false,
 }: {
   card: BoardCard;
   /** Timestamp the timers render against (recomputed by the 1s ticker). */
@@ -56,6 +57,11 @@ export function BoardCardView({
   reducedMotion?: boolean;
   /** Tight, capped stagger offset for the mount-only entrance cascade. */
   enterDelayMs?: number;
+  /**
+   * The card has dropped out of the snapshot and is only still mounted so its
+   * exit can play (see use-stage-transition). It is inert while it goes.
+   */
+  leaving?: boolean;
 }) {
   const navigate = useBbNavigate();
   const systemReducedMotion = usePrefersReducedMotion();
@@ -76,9 +82,15 @@ export function BoardCardView({
         executing && "ab-elevate-live border-primary/25",
         card.status === "failed" && "ab-wash-fail border-destructive/40",
         card.isRoot && "ring-1 ring-primary/30",
-        !noMotion && "ab-card-enter",
+        !noMotion && (leaving ? "ab-card-exit" : "ab-card-enter"),
       )}
-      style={!noMotion && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+      style={
+        !noMotion && !leaving && enterDelayMs > 0
+          ? { animationDelay: `${enterDelayMs}ms` }
+          : undefined
+      }
+      aria-hidden={leaving ? true : undefined}
+      inert={leaving ? true : undefined}
       data-card-kind={card.kind}
       data-card-status={card.status}
       data-card-source={card.source}

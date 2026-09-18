@@ -3,16 +3,81 @@
 // Extracted unchanged from board.tsx when the single-agent focus mode was
 // added: whenever the board is watching more than one logical execution
 // (or no execution at all), this is the view the user gets.
+//
+// Motion: the board fills in on two axes -- columns left to right, rows top
+// to bottom -- with the tail compressed so a busy board still assembles
+// inside the power-on budget. Cards that drop out of a column sink away
+// instead of blinking out; because a card that finishes usually *moves*
+// column, its exit from one column overlaps its arrival in the next, which
+// reads as a handoff rather than a disappearance.
 import { useMemo } from "react";
 import type { BoardCard, BoardColumn, BoardSnapshot } from "@/contract/rpc";
 import { BoardCardView } from "@/components/board/board-card-view";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
+import { useExitingItems } from "@/components/ui/hooks/use-stage-transition";
+import { MOTION_MS, cardEnterDelayMs } from "@/components/ui/motion";
+import { cn } from "@/lib/utils";
 
 const COLUMNS: ReadonlyArray<{ id: BoardColumn; title: string; hint: string }> = [
   { id: "plan", title: "PLAN / QUEUED", hint: "Not started, queued, or waiting" },
   { id: "active", title: "ACTIVE AGENTS", hint: "Running right now" },
   { id: "output", title: "OUTPUTS / DONE", hint: "Finished, failed, interrupted" },
 ];
+
+function KanbanColumn({
+  column,
+  columnIndex,
+  cards,
+  now,
+  reducedMotion,
+}: {
+  column: (typeof COLUMNS)[number];
+  columnIndex: number;
+  cards: BoardCard[];
+  now: number;
+  reducedMotion: boolean;
+}) {
+  const present = useExitingItems(cards, MOTION_MS.cardExit, !reducedMotion);
+
+  return (
+    <section aria-label={column.title} className="min-w-0">
+      <div
+        className={cn("mb-2 flex items-baseline justify-between px-0.5", !reducedMotion && "ab-col-enter")}
+        style={
+          !reducedMotion && columnIndex > 0
+            ? { animationDelay: `${columnIndex * MOTION_MS.staggerBand}ms` }
+            : undefined
+        }
+      >
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {column.title}
+        </h3>
+        <span className="text-[11px] tabular-nums text-muted-foreground/70" title={column.hint}>
+          {cards.length}
+        </span>
+      </div>
+      {present.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground/60">
+          {column.id === "active" ? "Nothing running" : "Empty"}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {present.map(({ item, leaving }, index) => (
+            <BoardCardView
+              key={item.key}
+              card={item}
+              now={now}
+              liveTreatment
+              reducedMotion={reducedMotion}
+              leaving={leaving}
+              enterDelayMs={cardEnterDelayMs(columnIndex, index)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: number }) {
   const reducedMotion = usePrefersReducedMotion();
@@ -34,39 +99,16 @@ export function KanbanBoard({ snapshot, now }: { snapshot: BoardSnapshot; now: n
       data-motion={reducedMotion ? "reduced" : "full"}
       className="grid gap-3 md:grid-cols-3"
     >
-      {COLUMNS.map((column) => {
-        const cards = byColumn.get(column.id) ?? [];
-        return (
-          <section key={column.id} aria-label={column.title} className="min-w-0">
-            <div className="mb-2 flex items-baseline justify-between px-0.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {column.title}
-              </h3>
-              <span className="text-[11px] tabular-nums text-muted-foreground/70" title={column.hint}>
-                {cards.length}
-              </span>
-            </div>
-            {cards.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground/60">
-                {column.id === "active" ? "Nothing running" : "Empty"}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {cards.map((card, index) => (
-                  <BoardCardView
-                    key={card.key}
-                    card={card}
-                    now={now}
-                    liveTreatment
-                    reducedMotion={reducedMotion}
-                    enterDelayMs={Math.min(index, 5) * 35}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+      {COLUMNS.map((column, columnIndex) => (
+        <KanbanColumn
+          key={column.id}
+          column={column}
+          columnIndex={columnIndex}
+          cards={byColumn.get(column.id) ?? []}
+          now={now}
+          reducedMotion={reducedMotion}
+        />
+      ))}
     </div>
   );
 }

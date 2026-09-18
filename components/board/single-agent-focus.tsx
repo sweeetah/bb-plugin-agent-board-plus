@@ -146,7 +146,10 @@ export function SingleAgentFocus({
     <div
       data-testid="single-agent-focus"
       data-motion={reducedMotion ? "reduced" : "full"}
-      className="space-y-3"
+      // The cascade class only distributes `--ab-enter-delay` down the
+      // sections in reading order (app.css section 12); it animates nothing
+      // itself, so sections that are absent simply do not take a slot.
+      className={cn("space-y-3", !reducedMotion && "ab-stage-cascade")}
     >
       {/* Pipeline / progress track — truthful discrete states only. */}
       {model.pipeline !== null ? (

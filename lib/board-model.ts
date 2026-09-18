@@ -3,7 +3,7 @@
 // No SDK imports here: this module is safe for both bundle sides and is
 // exhaustively unit-tested without any host.
 
-import type { BoardCard, BoardCardStatus, BoardColumn, BoardCounts } from "../contract/rpc";
+import type { BoardCard, BoardCardSource, BoardCardStatus, BoardColumn, BoardCounts } from "../contract/rpc";
 
 /** Hard caps for bounded collection; exported for tests. */
 export const BOARD_LIMITS = {
@@ -44,8 +44,8 @@ export const BOARD_LIMITS = {
   globalThreadRows: 64,
   /** Logical execution groups shown/enriched at once. */
   globalActiveExecutions: 8,
-  globalRecentExecutions: 6,
-  globalDetailedExecutions: 14,
+  globalRecentExecutions: 12,
+  globalDetailedExecutions: 20,
   globalAttentionItems: 8,
   /** Terminal failures/interruption stop demanding attention after this age. */
   terminalAttentionWindowMs: 24 * 60 * 60 * 1_000,
@@ -97,6 +97,41 @@ export const ACTIVITY_EVENT_TYPES: ReadonlySet<string> = new Set([
 /** True when an event type is board-relevant activity. */
 export function isActivityEventType(type: string): boolean {
   return ACTIVITY_EVENT_TYPES.has(type) && !isReasoningEventType(type);
+}
+
+/** Statuses that count as "finished" for the unattended check. */
+const UNATTENDED_TERMINAL_STATUSES: ReadonlySet<BoardCardStatus> = new Set([
+  "completed",
+  "failed",
+  "interrupted",
+]);
+
+export interface UnattendedInput {
+  status: BoardCardStatus;
+  source: BoardCardSource;
+  /** The card's completedAt, when present. */
+  completedAt: number | null;
+  /** Fallback finish time when completedAt is absent (e.g. the thread row's updatedAt). */
+  updatedAt: number | null;
+  /** BB thread read state; null/absent for sources with no BB read state. */
+  lastReadAt: number | null;
+}
+
+/**
+ * True when finished work has not been opened since it finished: status is
+ * terminal (completed/failed/interrupted — running/queued/waiting is never
+ * unattended) AND the thread's read state is older than when it finished
+ * (`lastReadAt === null || lastReadAt < finishedAt`, finishedAt = completedAt
+ * else updatedAt). Only BB threads carry read state: non-BB sources (Ollama
+ * Fleet, Redteam) are never unattended, regardless of status or timestamps —
+ * a null `lastReadAt` there means "no read state", never "never read".
+ */
+export function isUnattended(input: UnattendedInput): boolean {
+  if (input.source !== "bb") return false;
+  if (!UNATTENDED_TERMINAL_STATUSES.has(input.status)) return false;
+  const finishedAt = input.completedAt ?? input.updatedAt;
+  if (finishedAt === null) return false;
+  return input.lastReadAt === null || input.lastReadAt < finishedAt;
 }
 
 /** Column placement for a card status. Plan steps are always "plan". */

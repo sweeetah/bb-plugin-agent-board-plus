@@ -8,6 +8,7 @@ import {
   formatElapsed,
   isActivityEventType,
   isReasoningEventType,
+  isUnattended,
   previewText,
   publicUpdatePreview,
 } from "@/lib/board-model";
@@ -40,6 +41,7 @@ function card(status: BoardCard["status"], kind: BoardCard["kind"] = "thread"): 
     tokens: null,
     toolCalls: null,
     waitingOn: null,
+    unattended: false,
     planStatus: null,
     isRoot: false,
   };
@@ -203,6 +205,52 @@ describe("isRelevantThreadChange", () => {
     ).toBe(true);
   });
 });
+describe("isUnattended", () => {
+  it("is true for a BB thread finished and never read", () => {
+    expect(
+      isUnattended({ status: "completed", source: "bb", completedAt: 1_000, updatedAt: 1_000, lastReadAt: null }),
+    ).toBe(true);
+  });
+
+  it("is true for a BB thread finished and last read before it finished", () => {
+    expect(
+      isUnattended({ status: "failed", source: "bb", completedAt: 1_000, updatedAt: 1_000, lastReadAt: 500 }),
+    ).toBe(true);
+  });
+
+  it("is false when the thread was read after it finished", () => {
+    expect(
+      isUnattended({ status: "completed", source: "bb", completedAt: 1_000, updatedAt: 1_000, lastReadAt: 1_500 }),
+    ).toBe(false);
+  });
+
+  it("is false while the work is still running/queued/waiting, regardless of read state", () => {
+    for (const status of ["running", "starting", "waiting", "queued"] as const) {
+      expect(
+        isUnattended({ status, source: "bb", completedAt: null, updatedAt: 1_000, lastReadAt: null }),
+      ).toBe(false);
+    }
+  });
+
+  it("falls back to updatedAt as the finish time when completedAt is absent", () => {
+    expect(
+      isUnattended({ status: "interrupted", source: "bb", completedAt: null, updatedAt: 2_000, lastReadAt: 1_000 }),
+    ).toBe(true);
+    expect(
+      isUnattended({ status: "interrupted", source: "bb", completedAt: null, updatedAt: 2_000, lastReadAt: 2_500 }),
+    ).toBe(false);
+  });
+
+  it("is never true for non-BB sources, even finished and with a null read state", () => {
+    expect(
+      isUnattended({ status: "completed", source: "ollama-fleet", completedAt: 1_000, updatedAt: 1_000, lastReadAt: null }),
+    ).toBe(false);
+    expect(
+      isUnattended({ status: "failed", source: "redteam", completedAt: 1_000, updatedAt: 1_000, lastReadAt: null }),
+    ).toBe(false);
+  });
+});
+
 describe("publicUpdatePreview", () => {
   it("returns null for empty, whitespace-only, and missing prose", () => {
     expect(publicUpdatePreview(null)).toBeNull();

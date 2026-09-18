@@ -39,6 +39,7 @@ function card(kind: BoardCard["kind"], title: string, overrides: Partial<BoardCa
     tokens: null,
     toolCalls: null,
     waitingOn: "Not started",
+    unattended: false,
     planStatus: null,
     isRoot: false,
     ...overrides,

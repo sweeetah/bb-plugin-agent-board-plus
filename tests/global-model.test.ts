@@ -36,6 +36,7 @@ function card(overrides: Partial<BoardCard> = {}): BoardCard {
     tokens: null,
     toolCalls: null,
     waitingOn: null,
+    unattended: false,
     planStatus: null,
     isRoot: true,
     ...overrides,
@@ -65,7 +66,7 @@ describe("global logical execution model", () => {
     expect(result.active).toEqual([]);
     expect(result.recent).toEqual([]);
     expect(result.attention).toEqual([]);
-    expect(result.counts).toEqual({ active: 0, waiting: 0, attention: 0, recent: 0, failures: 0 });
+    expect(result.counts).toEqual({ active: 0, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 });
   });
 
   it("uses the active child detail while keeping the root execution title", () => {
@@ -108,8 +109,10 @@ describe("global logical execution model", () => {
   });
 
   it("bounds recently completed executions and keeps failures visible", () => {
-    const groups = Array.from({ length: BOARD_LIMITS.globalRecentExecutions + 3 }, (_, index) =>
-      group({ key: `g${index}`, updatedAt: index, cards: [card({ key: `c${index}`, status: index === 8 ? "failed" : "completed", attention: index === 8 ? { type: "failed", message: "failed" } : null })] }),
+    const total = BOARD_LIMITS.globalRecentExecutions + 3;
+    const newest = total - 1;
+    const groups = Array.from({ length: total }, (_, index) =>
+      group({ key: `g${index}`, updatedAt: index, cards: [card({ key: `c${index}`, status: index === newest ? "failed" : "completed", attention: index === newest ? { type: "failed", message: "failed" } : null })] }),
     );
     const result = buildGlobalDashboard(groups, { now: 10_000 });
     expect(result.recent).toHaveLength(BOARD_LIMITS.globalRecentExecutions);

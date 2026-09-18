@@ -30,7 +30,7 @@ function boardCard(overrides: Partial<BoardCard> = {}): BoardCard {
     startedAt: Date.now() - 5_000, completedAt: null, durationMs: null, phaseTitle: "Code review",
     promptPreview: null, activity: { text: "Reading auth.ts", at: Date.now() - 1_000, kind: "file-read" },
     outputPreview: null, errorPreview: null, tokens: null, toolCalls: 12, waitingOn: null,
-    attention: null, planStatus: null, isRoot: false, parentThreadId: null, ...overrides,
+    unattended: false, attention: null, planStatus: null, isRoot: false, parentThreadId: null, ...overrides,
   };
 }
 
@@ -45,7 +45,7 @@ function attention(overrides: Partial<AttentionItem> = {}): AttentionItem {
 function snapshot(overrides: Partial<GlobalDashboardSnapshot> = {}): GlobalDashboardSnapshot {
   return {
     active: [execution("bb:auth")], attention: [], recent: [],
-    counts: { active: 1, waiting: 0, attention: 0, recent: 0, failures: 0 },
+    counts: { active: 1, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 },
     unavailableSources: [], partial: false, dismissedCount: 0, fetchedAt: Date.now(), ...overrides,
   };
 }
@@ -79,7 +79,7 @@ describe("global operations rendering", () => {
   });
 
   it("renders zero active work without losing the attention-first hierarchy", async () => {
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], counts: { active: 0, waiting: 0, attention: 0, recent: 0, failures: 0 } }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], counts: { active: 0, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 } }) } });
     expect(await slot.findByText("Nothing currently requires your attention.")).toBeTruthy();
     expect(slot.getByText("No active executions.")).toBeTruthy();
     expect(slot.getByText("No recent completions in the bounded window.")).toBeTruthy();
@@ -88,7 +88,7 @@ describe("global operations rendering", () => {
 
   it("renders multiple BB and Redteam executions with truthful live treatment", async () => {
     const redteam = execution("redteam:scan", { card: boardCard({ key: "red", source: "redteam", kind: "phase", title: "Redteam — Tiny lab", threadId: null, providerId: null, providerLabel: null, model: "qwen3:8b" }) });
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [execution("bb:auth"), redteam], counts: { active: 2, waiting: 0, attention: 0, recent: 0, failures: 0 } }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [execution("bb:auth"), redteam], counts: { active: 2, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 } }) } });
     expect(await slot.findByText("Auth refactor")).toBeTruthy();
     expect(slot.getByText("Redteam — Tiny lab")).toBeTruthy();
     expect(slot.getAllByTestId("kanban-live-indicator")).toHaveLength(2);
@@ -99,7 +99,7 @@ describe("global operations rendering", () => {
 
   it("shows attention prominently and navigates with the public thread API", async () => {
     const item = attention();
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [item], counts: { active: 1, waiting: 0, attention: 1, recent: 0, failures: 0 } }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [item], counts: { active: 1, waiting: 0, attention: 1, recent: 0, unattended: 0, failures: 0 } }) } });
     expect(await slot.findByText("Approval required")).toBeTruthy();
     slot.getAllByLabelText("Open Auth refactor")[0]!.click();
     expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_auth" });
@@ -108,7 +108,7 @@ describe("global operations rendering", () => {
 
   it("renders failed recent work statically with bounded output", async () => {
     const failed = execution("bb:failed", { card: boardCard({ key: "failed", title: "Deploy test", status: "failed", completedAt: Date.now() - 500, durationMs: 2_000, errorPreview: "Provisioning failed", activity: null }) });
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [failed], counts: { active: 0, waiting: 0, attention: 0, recent: 1, failures: 0 } }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [failed], counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) } });
     expect(await slot.findByText("Deploy test")).toBeTruthy();
     expect(slot.getByText("Provisioning failed")).toBeTruthy();
     expect(slot.queryByTestId("kanban-live-strip")).toBeNull();
@@ -180,7 +180,7 @@ describe("global operations rendering", () => {
           attention: [restoredAttention],
           recent: [recent],
           dismissedCount: 1,
-          counts: { active: 1, waiting: 0, attention: 1, recent: 1, failures: 1 },
+          counts: { active: 1, waiting: 0, attention: 1, recent: 1, unattended: 0, failures: 1 },
         }),
       },
     });
@@ -314,7 +314,7 @@ describe("latestPublicUpdate excerpt rendering", () => {
           snapshot({
             active: [withExcerpt],
             recent: [recentToo],
-            counts: { active: 1, waiting: 0, attention: 0, recent: 1, failures: 0 },
+            counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 },
           }),
       },
     });
@@ -369,7 +369,7 @@ describe("lazy shared execution timeline", () => {
 
   it("opens the same Timeline action for a recent execution", async () => {
     const recent = execution("bb:done", { card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now(), activity: null }) });
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [recent], counts: { active: 0, waiting: 0, attention: 0, recent: 1, failures: 0 } }), execution_timeline: () => executionTimeline({ executionKey: "bb:done", events: [] }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [recent], counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }), execution_timeline: () => executionTimeline({ executionKey: "bb:done", events: [] }) } });
     const trigger = await slot.findByRole("button", { name: "Open timeline for Finished run" });
     trigger.click();
     expect(await slot.findByText("No public operational events are available.")).toBeTruthy();
@@ -463,7 +463,7 @@ describe("attention dismissal UI", () => {
   it("dismisses one item: calls the RPC with the condition key, then refetches", async () => {
     const item = attention();
     const dismiss = vi.fn(async () => ({ dismissed: 1 }));
-    const snapshots = [snapshot({ attention: [item], counts: { active: 1, waiting: 0, attention: 1, recent: 0, failures: 0 } }), snapshot()];
+    const snapshots = [snapshot({ attention: [item], counts: { active: 1, waiting: 0, attention: 1, recent: 0, unattended: 0, failures: 0 } }), snapshot()];
     let fetch = 0;
     const slot = mountGlobal({
       rpc: {
@@ -487,7 +487,7 @@ describe("attention dismissal UI", () => {
   it("offers Clear dismissed once dismissals exist and clears them", async () => {
     const clear = vi.fn(async () => ({ dismissed: 0 }));
     const dashboards = [
-      snapshot({ dismissedCount: 3, attention: [], counts: { active: 1, waiting: 0, attention: 0, recent: 0, failures: 0 } }),
+      snapshot({ dismissedCount: 3, attention: [], counts: { active: 1, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 } }),
       snapshot(),
     ];
     let fetch = 0;
@@ -509,10 +509,154 @@ describe("attention dismissal UI", () => {
   });
 
   it("keeps the plain empty state when nothing was dismissed", async () => {
-    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [], counts: { active: 1, waiting: 0, attention: 0, recent: 0, failures: 0 } }) } });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [], counts: { active: 1, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 } }) } });
     expect(await slot.findByText("Nothing currently requires your attention.")).toBeTruthy();
     expect(slot.container.textContent).not.toContain("dismissed conditions stay hidden");
     expect(slot.queryByRole("button", { name: /Clear dismissed/ })).toBeNull();
+    slot.unmount();
+  });
+});
+
+describe("card-level open affordance and agent identity", () => {
+  it("opens the thread from the whole active card instead of an Open button", async () => {
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot() } });
+    await slot.findByText("Auth refactor");
+    const card = slot.container.querySelector<HTMLElement>('[data-global-card="active"]')!;
+    expect(card.getAttribute("role")).toBe("button");
+    card.click();
+    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_auth" });
+    expect(card.querySelectorAll('[data-part="card-actions"] button')).toHaveLength(1);
+    expect(card.querySelector('[data-part="card-actions"] button')!.textContent).toBe("Timeline");
+    slot.unmount();
+  });
+
+  it("opens the thread from a recently completed row and keeps only Timeline", async () => {
+    const done = execution("bb:done", { card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now() - 1_000, durationMs: 5_000, activity: null }) });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [done], counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) } });
+    await slot.findByText("Finished run");
+    const row = slot.container.querySelector<HTMLElement>('[data-global-card="recent"]')!;
+    row.click();
+    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_auth" });
+    expect(row.querySelector('[data-part="card-actions"]')!.textContent).toBe("Timeline");
+    slot.unmount();
+  });
+
+  it("never labels BB-sourced work with the surrounding app's own name", async () => {
+    const done = execution("bb:done", { card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now() - 1_000, durationMs: 5_000, activity: null }) });
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ attention: [attention()], recent: [done], counts: { active: 1, waiting: 0, attention: 1, recent: 1, unattended: 0, failures: 0 } }) } });
+    await slot.findByText("Finished run");
+    for (const selector of ['[data-global-card="active"]', '[data-global-card="recent"]', '[data-global-card="attention"]']) {
+      expect(slot.container.querySelector<HTMLElement>(selector)!.textContent).not.toMatch(/\bBB\b/);
+    }
+    slot.unmount();
+  });
+
+  it("shows which agent is running the work", async () => {
+    const cases: Array<[string | null, string | null, string]> = [
+      ["claude-code", "claude-opus-5", "claude"],
+      ["codex", "gpt-6", "codex"],
+      ["acp-cursor", null, "cursor"],
+      ["pi", "qwen3:8b", "pi"],
+    ];
+    for (const [providerId, model, expected] of cases) {
+      const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [execution("bb:auth", { card: boardCard({ providerId, model }) })] }) } });
+      await slot.findByText("Auth refactor");
+      expect(slot.container.querySelector('[data-global-card="active"] [data-provider-mark]')!.getAttribute("data-provider-mark")).toBe(expected);
+      slot.unmount();
+    }
+  });
+});
+
+describe("attending to unattended work", () => {
+  const unattendedRecent = () => {
+    const done = execution("bb:done", {
+      card: boardCard({
+        key: "card:done",
+        title: "Nightly migration",
+        status: "completed",
+        column: "output",
+        threadId: "thr_done",
+        unattended: true,
+        completedAt: Date.now() - 60_000,
+      }),
+    });
+    return snapshot({
+      active: [],
+      recent: [done],
+      counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 1, failures: 0 },
+    });
+  };
+  const markers = () => Array.from(document.querySelectorAll('[data-part="unattended-indicator"]'));
+
+  it("marks the thread read and clears the marker when the row is opened", async () => {
+    const marked: unknown[] = [];
+    const slot = mountGlobal({
+      rpc: {
+        global_dashboard: unattendedRecent,
+        mark_attended: (input: unknown) => {
+          marked.push(input);
+          return { marked: true };
+        },
+      },
+    });
+
+    await slot.findByText("Nightly migration");
+    expect(markers()).toHaveLength(1);
+    expect(slot.getByText("Unattended").parentElement!.textContent).toContain("1");
+
+    slot.container
+      .querySelector<HTMLElement>('[data-global-card="recent"]')!
+      .click();
+
+    // The marker clears immediately, without waiting for a poll to come back.
+    await slot.findByText("Nightly migration");
+    expect(markers()).toHaveLength(0);
+    expect(marked).toContainEqual({ threadId: "thr_done" });
+
+    slot.unmount();
+  });
+
+  it("shows the marker again when the same thread finishes a second time", async () => {
+    const attendedAt = Date.now();
+    const finishedBefore = attendedAt - 60_000;
+    let finishedAt = finishedBefore;
+    const slot = mountGlobal({
+      rpc: {
+        global_dashboard: () => {
+          const done = execution("bb:done", {
+            updatedAt: finishedAt,
+            card: boardCard({
+              key: "card:done",
+              title: "Nightly migration",
+              status: "completed",
+              column: "output",
+              threadId: "thr_done",
+              unattended: true,
+              completedAt: finishedAt,
+            }),
+          });
+          return snapshot({
+            active: [],
+            recent: [done],
+            counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 1, failures: 0 },
+          });
+        },
+        mark_attended: () => ({ marked: true }),
+      },
+    });
+
+    await slot.findByText("Nightly migration");
+    slot.container.querySelector<HTMLElement>('[data-global-card="recent"]')!.click();
+    await slot.findByText("Nightly migration");
+    expect(markers()).toHaveLength(0);
+
+    // The same thread runs again and finishes AFTER we looked at it. That is a
+    // new completion nobody has seen, so the optimistic clear must not mask it.
+    finishedAt = Date.now() + 60_000;
+    await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
+    await slot.findByText("Nightly migration");
+    expect(markers()).toHaveLength(1);
+
     slot.unmount();
   });
 });

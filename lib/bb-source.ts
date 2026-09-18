@@ -27,6 +27,7 @@ import {
   columnForStatus,
   isActivityEventType,
   isReasoningEventType,
+  isUnattended,
   previewText,
   publicUpdatePreview,
 } from "./board-model";
@@ -69,6 +70,8 @@ export interface ThreadRowLike {
   status: string;
   createdAt: number;
   updatedAt: number;
+  /** Epoch ms the thread was last read, or null if never read. */
+  lastReadAt?: number | null;
   queuedMessageCount?: number;
   hasPendingInteraction?: boolean;
   runtime?: { displayStatus?: string | null };
@@ -472,6 +475,14 @@ export function normalizeThread(
             ? { type: "waiting", message: waitingOn ?? "Execution is waiting" }
             : null;
 
+  const unattended = isUnattended({
+    status,
+    source: "bb",
+    completedAt,
+    updatedAt: facts.row.updatedAt,
+    lastReadAt: facts.row.lastReadAt ?? null,
+  });
+
   const threadCard: BoardCard = {
     key: threadKey,
     parentKey: null,
@@ -508,6 +519,7 @@ export function normalizeThread(
     toolCalls: null,
     waitingOn,
     attention,
+    unattended,
     planStatus: null,
     isRoot: facts.isRoot,
     parentThreadId: facts.isRoot ? null : (facts.row.parentThreadId ?? null),
@@ -570,6 +582,7 @@ function planStepCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
             : item.status === "pending"
               ? ("pending" as const)
               : ("completed" as const),
+        unattended: false,
         isRoot: false,
         groupKey: `plan:${facts.row.id}`,
         sequence: index,
@@ -624,6 +637,7 @@ function planStepCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
       toolCalls: null,
       waitingOn: planStatus === "pending" ? "Not started" : null,
       planStatus,
+      unattended: false,
       isRoot: false,
       groupKey: `plan:${facts.row.id}`,
       sequence: index,
@@ -713,6 +727,7 @@ function workflowCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
               ? { type: "failed", message: previewText(agent.error ?? null, BOARD_LIMITS.activityChars) ?? "Agent failed" }
               : null,
           planStatus: null,
+          unattended: false,
           isRoot: false,
           groupKey: `workflow:${facts.row.id}:${workflow.itemId ?? workflow.id}`,
           sequence: agent.index,
@@ -766,6 +781,7 @@ function workflowCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
                 ? { type: "waiting", message: "Workflow is paused" }
                 : null,
         planStatus: null,
+        unattended: false,
         isRoot: false,
         groupKey: `workflow:${facts.row.id}:${workflow.itemId ?? workflow.id}`,
         sequence: 0,
@@ -827,6 +843,7 @@ function delegationCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
             ? { type: "interrupted", message: "Delegated execution was interrupted" }
             : null,
       planStatus: null,
+      unattended: false,
       isRoot: false,
     });
   }
@@ -867,6 +884,7 @@ function queuedMessageCards(facts: ThreadFacts, parentKey: string): BoardCard[] 
       toolCalls: null,
       waitingOn: message.waitingOn ? waitingOnLabel(message.waitingOn) : "Queued",
       planStatus: null,
+      unattended: false,
       isRoot: false,
     });
   }

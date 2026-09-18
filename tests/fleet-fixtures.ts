@@ -55,6 +55,7 @@ export function parent(overrides: Partial<BoardCard> = {}): BoardCard {
     tokens: null,
     toolCalls: null,
     waitingOn: null,
+    unattended: false,
     planStatus: null,
     attention: null,
     ...overrides,

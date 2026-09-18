@@ -252,7 +252,7 @@ function normalizePhase(scan: RedteamWireScan, phase: RedteamWirePhase): BoardCa
         : cardStatus === "interrupted"
           ? { type: "interrupted", message: `Scan interrupted during ${phase.label}` }
           : null,
-    planStatus: null, isRoot: false, scanId: scan.scanId, phaseId: phase.id, ...(operation ? { operationId: operation.id } : {}),
+    unattended: false, planStatus: null, isRoot: false, scanId: scan.scanId, phaseId: phase.id, ...(operation ? { operationId: operation.id } : {}),
     parentThreadId: null, groupKey: `redteam:${scan.scanId}`, sequence: sequence < 0 ? null : sequence,
   };
 }
@@ -331,7 +331,7 @@ function fallbackScanCard(scan: RedteamWireScan, observedAt: number): BoardCard 
         : status === "interrupted"
           ? { type: "interrupted", message: "Redteam scan was cancelled" }
           : null,
-    planStatus: null, isRoot: false, parentThreadId: null, groupKey: `redteam:${scan.scanId}`,
+    unattended: false, planStatus: null, isRoot: false, parentThreadId: null, groupKey: `redteam:${scan.scanId}`,
     scanId: scan.scanId, ...(scan.currentPhaseId ? { phaseId: scan.currentPhaseId } : {}), sequence: null,
   };
 }

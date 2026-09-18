@@ -110,6 +110,36 @@ export function useGlobalDashboard() {
     [rpc, refetch],
   );
 
+  /**
+   * Opening finished work attends to it. The marker clears instantly from the
+   * optimistic set rather than waiting for BB's read state to come back around
+   * on the next poll; once the refetch lands, the server's own `unattended`
+   * is authoritative again and the optimistic entry is simply redundant.
+   */
+  // threadId -> when we attended to it. Storing the moment (not just the id)
+  // matters: the same thread can run again and finish a SECOND time without
+  // being reopened, and that genuinely is unattended again. Keying by id alone
+  // would mask the new completion forever.
+  const [attendedNow, setAttendedNow] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const markAttended = useCallback(
+    (threadId: string | null) => {
+      if (threadId === null) return;
+      const attendedAt = Date.now();
+      setAttendedNow((current) => {
+        const next = new Map(current);
+        next.set(threadId, attendedAt);
+        return next;
+      });
+      // Fire-and-forget: navigation must not wait on read state, and a
+      // failure here is not worth surfacing as a dashboard-level error.
+      void rpc.call("mark_attended", { threadId }).then(
+        () => refetch(),
+        () => undefined,
+      );
+    },
+    [rpc, refetch],
+  );
+
   /** Presentation-only: forget every stored attention dismissal. */
   const clearDismissedAttentions = useCallback(async () => {
     try {
@@ -143,8 +173,44 @@ export function useGlobalDashboard() {
     return () => clearInterval(timer);
   }, [hasLive]);
 
+  /**
+   * The snapshot the UI sees: BB's own read state, with threads attended in
+   * this session already cleared. Recomputing the count here keeps the tile
+   * and the row markers from disagreeing for a poll cycle.
+   */
+  const attendedSnapshot = useMemo<GlobalDashboardSnapshot | null>(() => {
+    if (snapshot === null || attendedNow.size === 0) return snapshot;
+    const clear = <
+      T extends {
+        updatedAt: number;
+        card: { threadId: string | null; unattended: boolean; completedAt: number | null };
+      },
+    >(
+      execution: T,
+    ): T => {
+      if (!execution.card.unattended || execution.card.threadId === null) return execution;
+      const attendedAt = attendedNow.get(execution.card.threadId);
+      if (attendedAt === undefined) return execution;
+      // Only mask the completion we actually looked at. Work that finished
+      // AFTER we opened the thread is unattended all over again.
+      const finishedAt = execution.card.completedAt ?? execution.updatedAt;
+      if (finishedAt > attendedAt) return execution;
+      return { ...execution, card: { ...execution.card, unattended: false } };
+    };
+    const recent = snapshot.recent.map(clear);
+    return {
+      ...snapshot,
+      active: snapshot.active.map(clear),
+      recent,
+      counts: {
+        ...snapshot.counts,
+        unattended: recent.filter((execution) => execution.card.unattended).length,
+      },
+    };
+  }, [snapshot, attendedNow]);
+
   return {
-    snapshot,
+    snapshot: attendedSnapshot,
     loading,
     refreshing,
     error,
@@ -152,6 +218,7 @@ export function useGlobalDashboard() {
     refetch,
     dismissAttention,
     clearDismissedAttentions,
+    markAttended,
     connectionState,
   };
 }

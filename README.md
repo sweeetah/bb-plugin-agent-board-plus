@@ -1,8 +1,13 @@
-# Agent Board
+# Agent Board Plus
 
 Live execution observability for BB. See what agents are doing, which models
 and tools they use, which workers are running, what needs attention, and what
-just completed.
+just completed — plus which finished work nobody has looked at yet.
+
+> **Agent Board Plus** is a fork of [Agent Board](https://github.com/aaronphifer/bb-plugin-agent-board)
+> by [Aaron Phifer](https://github.com/aaronphifer), used and modified under the original project's
+> MIT license. See [LICENSE](LICENSE) for the original notice and [NOTICE.md](NOTICE.md) for the
+> attribution and a summary of what this fork changes.
 
 ![Global dashboard with synthetic demo data](docs/screenshots/global.png)
 

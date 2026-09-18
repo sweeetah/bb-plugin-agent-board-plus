@@ -104,6 +104,8 @@ export function fleetCard(job: FleetJob): BoardCard {
     tokens: null,
     toolCalls: null,
     waitingOn: null,
+    // Ollama Fleet has no BB read state; a fleet job is never unattended.
+    unattended: false,
     planStatus: null,
     isRoot: !job.origin,
     // Linked failures are subordinate to the parent's final outcome. The scoped card still shows them.

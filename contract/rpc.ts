@@ -143,6 +143,12 @@ export const boardCardSchema = z.object({
     .object({ type: attentionTypeSchema, message: z.string().max(320) })
     .nullable()
     .optional(),
+  /**
+   * True when finished work has not been opened since it finished (terminal
+   * status + BB thread read state older than completion). Always false for
+   * non-terminal work and for sources without BB read state.
+   */
+  unattended: z.boolean(),
   /** Plan-step status when kind="plan-step". */
   planStatus: z.enum(["pending", "in_progress", "completed", "failed"]).nullable(),
   /** True for the board's root thread card. */
@@ -348,6 +354,8 @@ export const globalDashboardCountsSchema = z.object({
   waiting: z.number().int().nonnegative(),
   attention: z.number().int().nonnegative(),
   recent: z.number().int().nonnegative(),
+  /** Finished executions among `recent` that have not been opened since finishing. */
+  unattended: z.number().int().nonnegative(),
   failures: z.number().int().nonnegative(),
 });
 export type GlobalDashboardCounts = z.infer<typeof globalDashboardCountsSchema>;
@@ -427,5 +435,18 @@ export const rpcContract = {
   clear_dismissed_attentions: {
     input: z.object({}),
     output: z.object({ dismissed: z.number().int().nonnegative() }),
+  },
+  /**
+   * Opening finished work from the board IS attending to it, so record that in
+   * BB's own read state rather than in a private "seen" list of our own.
+   *
+   * Unlike dismiss_attention above, this one DOES mutate BB state (it is the
+   * same read-state BB's sidebar maintains). That is deliberate: `unattended`
+   * is derived from BB's `lastReadAt`, so the only truthful way to clear it is
+   * to mark the thread read. Nothing else about the thread is touched.
+   */
+  mark_attended: {
+    input: z.object({ threadId: z.string().min(1).max(200) }),
+    output: z.object({ marked: z.boolean() }),
   },
 } as const satisfies PluginRpcContract;
