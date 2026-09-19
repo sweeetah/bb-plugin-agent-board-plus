@@ -1,5 +1,6 @@
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { useCallback, useMemo, useRef } from "react";
+import { useBbNavigate, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import type { AttentionItem, GlobalExecution } from "@/contract/rpc";
 import { useGlobalDashboard } from "@/hooks/useGlobalDashboard";
 import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
@@ -11,7 +12,7 @@ import { StatusChip } from "@/components/board/status-chip";
 import { ProviderMark } from "@/components/board/provider-mark";
 import { LiveIndicator, LiveStrip } from "@/components/board/live-execution-cue";
 import { cn } from "@/lib/utils";
-import { CLICKABLE_SURFACE_TRANSITION, ROW_PRESS_TRANSITION, listEnterDelayMs } from "@/components/ui/motion";
+import { CLICKABLE_SURFACE_TRANSITION, CONTROL_HOVER_TRANSITION, ROW_PRESS_TRANSITION, listEnterDelayMs } from "@/components/ui/motion";
 import { ExecutionTimelineDialog, timelineTargetForCard } from "@/components/timeline/execution-timeline-dialog";
 
 function relativeAge(at: number, now: number): string {
@@ -84,7 +85,42 @@ function sourceLabel(source: GlobalExecution["card"]["source"]): string | null {
   return source === "ollama-fleet" ? "Ollama Fleet" : "Redteam";
 }
 
-function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number }) {
+/**
+ * A real project's name for this execution, or null when it has none. The
+ * lookup only ever contains non-personal projects (see `GlobalDashboard`),
+ * so a `projectId` that is null, unresolved (e.g. a cross-machine or
+ * Redteam/Fleet execution the sidebar doesn't know about), or pointing at
+ * the implicit personal project all fall through to the same "no badge"
+ * outcome -- exactly the behavior wanted here.
+ */
+function resolveProjectName(projectId: string | null, projectNames: ReadonlyMap<string, string>): string | null {
+  if (projectId === null) return null;
+  return projectNames.get(projectId) ?? null;
+}
+
+/**
+ * Small tag/chip treatment for a resolved project name -- a step up from the
+ * plain uppercase `label` caption above, and deliberately in a hue (sky) that
+ * nothing else nearby uses: primary/blue is live work, light violet is
+ * waiting, amber is attention, emerald is completed (both the tile/dot and
+ * recent success), red is failure, orange is interrupted.
+ */
+function ProjectBadge({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      data-part="project-badge"
+      className={cn(
+        "max-w-[9rem] shrink-0 truncate rounded-full bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-sky-600 [overflow-wrap:anywhere] dark:text-sky-400",
+        className,
+      )}
+      title={name}
+    >
+      {name}
+    </span>
+  );
+}
+
+function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const executing = card.status === "running" || card.status === "starting";
@@ -99,6 +135,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
       }
     : null;
   const label = sourceLabel(card.source);
+  const projectName = resolveProjectName(execution.projectId, projectNames);
   return (
     <article
       {...cardOpenProps(openThread, `Open ${card.title}`)}
@@ -121,10 +158,15 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
           : <ProviderMark providerId={card.providerId} model={card.model} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-start gap-2">
-            <h3 className="min-w-0 flex-1 truncate text-sm font-semibold" title={card.title}>{card.title}</h3>
+            <h3 key={card.title} className={cn("min-w-0 flex-1 truncate text-sm font-semibold", !reducedMotion && "ab-activity-in")} title={card.title}>{card.title}</h3>
             {executing ? <LiveIndicator reducedMotion={reducedMotion} /> : <StatusChip status={card.status} />}
           </div>
-          {label !== null ? <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p> : null}
+          {label !== null || projectName !== null ? (
+            <div className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              {label !== null ? <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</span> : null}
+              {projectName !== null ? <ProjectBadge name={projectName} /> : null}
+            </div>
+          ) : null}
         </div>
       </div>
       {card.phaseTitle !== null || model !== "" ? (
@@ -151,7 +193,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
         </div>
       ) : null}
       {card.latestPublicUpdate != null ? (
-        <p data-part="public-update" className="mt-2 min-w-0 max-w-full line-clamp-3 text-xs text-foreground/80 [overflow-wrap:anywhere]" title={card.latestPublicUpdate}>
+        <p key={card.latestPublicUpdate} data-part="public-update" className={cn("mt-2 min-w-0 max-w-full line-clamp-3 text-xs text-foreground/80 [overflow-wrap:anywhere]", !reducedMotion && "ab-activity-in")} title={card.latestPublicUpdate}>
           {card.latestPublicUpdate}
         </p>
       ) : null}
@@ -187,11 +229,16 @@ const ATTENTION_LABEL: Record<AttentionItem["type"], string> = {
 function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }: { item: AttentionItem; now: number; onDismiss: (item: AttentionItem) => void; reducedMotion: boolean; enterDelayMs?: number }) {
   const navigate = useBbNavigate();
   const destructive = item.type === "failed";
+  const openThread = item.threadId !== null
+    ? () => navigate.toThread(item.threadId!)
+    : null;
   return (
     <article
+      {...cardOpenProps(openThread, `Open ${item.title}`)}
       className={cn(
         "ab-elevate ab-elevate-primary min-w-0 max-w-full rounded-lg border bg-card p-3",
         destructive ? "ab-wash-fail border-destructive/40" : "ab-elevate-attention border-amber-500/35",
+        openThread !== null && CLICKABLE_CARD,
         !reducedMotion && "ab-card-enter",
       )}
       style={cardEnterDelayStyle(reducedMotion, enterDelayMs)}
@@ -211,10 +258,7 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
             {sourceLabel(item.source) !== null ? <><span aria-hidden="true"> · </span>{sourceLabel(item.source)}</> : null}
           </p>
         </div>
-        <div data-part="card-actions" className="flex max-w-full shrink-0 flex-col gap-1">
-          {item.threadId !== null ? (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => navigate.toThread(item.threadId!)} aria-label={`Open ${item.title}`}>Open</Button>
-          ) : null}
+        <div data-part="card-actions" {...stopCardActivation} className="flex max-w-full shrink-0 flex-col gap-1">
           <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => onDismiss(item)} aria-label={`Dismiss ${item.title}`}
             aria-description="Hide from Needs attention (presentation only; reappears when the condition changes)"
           >Dismiss</Button>
@@ -224,7 +268,7 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
   );
 }
 
-function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number }) {
+function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const elapsed = cardElapsedMs(card, now);
@@ -238,6 +282,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }
       }
     : null;
   const label = sourceLabel(card.source);
+  const projectName = resolveProjectName(execution.projectId, projectNames);
   return (
     <article
       {...cardOpenProps(openThread, `Open ${card.title}`)}
@@ -250,6 +295,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }
       data-global-card="recent"
       data-source={card.source}
       data-status={card.status}
+      data-unattended={card.unattended ? "true" : undefined}
     >
       <Icon name={card.status === "failed" ? "AlertCircle" : card.status === "interrupted" ? "AlertTriangle" : "CircleCheck"} className={cn("mt-0.5 size-4 shrink-0", card.status === "failed" ? "text-destructive" : card.status === "interrupted" ? "text-orange-600 dark:text-orange-400" : "text-emerald-600 dark:text-emerald-400")} aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -259,12 +305,13 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0 }
             <span
               data-part="unattended-indicator"
               role="img"
-              aria-label="Unattended: not opened since it finished"
+              aria-label="Completed: not opened since it finished"
               title="Not opened since it finished"
-              className="size-1.5 shrink-0 rounded-full bg-sky-500"
+              className="size-1.5 shrink-0 rounded-full bg-emerald-500"
             />
           ) : null}
           {label !== null ? <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span> : null}
+          {projectName !== null ? <ProjectBadge name={projectName} className="max-w-[8rem]" /> : null}
         </div>
         <p data-part="recent-metadata" className="mt-0.5 min-w-0 max-w-full line-clamp-2 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
           {elapsed !== null ? formatElapsed(elapsed) : card.status}
@@ -311,12 +358,52 @@ export function GlobalDashboard() {
   const { snapshot, loading, refreshing, error, refetch, dismissAttention, clearDismissedAttentions, markAttended, connectionState } = useGlobalDashboard();
   const reducedMotion = usePrefersReducedMotion();
   const compact = useIsCompactViewport();
+  const sidebarThreads = experimental_useSidebarThreads();
+  /**
+   * `projectId -> name`, real (non-personal) projects only. Cards look
+   * their own `projectId` up in here rather than trusting the id alone, so
+   * an id the sidebar doesn't know about (a cross-machine execution, or a
+   * Redteam/Fleet execution whose id has no counterpart here) quietly
+   * resolves to "no badge" instead of a stale or wrong name.
+   */
+  const projectNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const project of sidebarThreads.projects) {
+      if (project.isPersonal) continue;
+      map.set(project.id, project.name);
+    }
+    return map;
+  }, [sidebarThreads.projects]);
   const enterDelay = (index: number) => (reducedMotion ? 0 : listEnterDelayMs(index, compact));
   // The departure beat lives on the board rather than on a card, because the
   // beat is the board's: the chosen card claims, everything else recedes.
   const now = Date.now();
+  const mainRef = useRef<HTMLElement | null>(null);
+  /**
+   * The Completed tile's click: find the first unattended row inside this
+   * page's own scroll container (never `window` -- section 25's comment on
+   * the `<main>` element above is the actual scroller) and bring it to the
+   * middle of view. The green pulse is added imperatively rather than
+   * through React state because it is a one-shot decoration with no bearing
+   * on render output; a class toggle plus a forced reflow lets repeat clicks
+   * on the same row restart the animation instead of a no-op re-add.
+   */
+  const handleLocateUnattended = useCallback(() => {
+    const root = mainRef.current;
+    if (root === null) return;
+    const target = root.querySelector<HTMLElement>('[data-global-card="recent"][data-unattended="true"]');
+    if (target === null) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    }
+    if (!reducedMotion) {
+      target.classList.remove("ab-row-locate");
+      void target.offsetWidth; // force a reflow so re-adding the class replays the keyframes
+      target.classList.add("ab-row-locate");
+    }
+  }, [reducedMotion]);
   return (
-    <main className="ab-global-dashboard h-full min-h-0 w-full min-w-0 max-w-full overflow-y-auto bg-background" data-global-dashboard="" data-motion={reducedMotion ? "reduced" : "full"}>
+    <main ref={mainRef} className="ab-global-dashboard h-full min-h-0 w-full min-w-0 max-w-full overflow-y-auto bg-background" data-global-dashboard="" data-motion={reducedMotion ? "reduced" : "full"}>
       <div className="mx-auto w-full min-w-0 max-w-6xl p-3 sm:p-5 lg:p-6">
         <header className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -334,23 +421,47 @@ export function GlobalDashboard() {
             {(
               [
                 ["Active", snapshot.counts.active, "border-l-primary"],
-                ["Waiting", snapshot.counts.waiting, "border-l-amber-500"],
+                ["Waiting", snapshot.counts.waiting, "border-l-violet-400"],
                 ["Attention", snapshot.counts.attention, "border-l-amber-500"],
-                ["Unattended", snapshot.counts.unattended, "border-l-sky-500"],
+                ["Completed", snapshot.counts.unattended, "border-l-emerald-500"],
               ] as const
-            ).map(([label, value, accent]) => (
-              <div
-                key={label}
-                className={cn(
-                  "ab-elevate min-w-0 rounded-lg border border-border/70 border-l-2 bg-card/50 px-3 py-2",
-                  value > 0 ? accent : "border-l-border/70",
-                  !reducedMotion && "ab-readout-tile",
-                )}
-              >
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p>
-              </div>
-            ))}
+            ).map(([label, value, accent]) => {
+              const tileClassName = cn(
+                "ab-elevate min-w-0 rounded-lg border border-border/70 border-l-2 bg-card/50 px-3 py-2 text-left",
+                value > 0 ? accent : "border-l-border/70",
+                !reducedMotion && "ab-readout-tile",
+              );
+              const tileBody = (
+                <>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+                  <p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p>
+                </>
+              );
+              // Only "Completed" has somewhere to send you, and only when
+              // there is at least one: an empty tile has nothing to locate.
+              if (label === "Completed" && value > 0) {
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={handleLocateUnattended}
+                    aria-label={`Scroll to completed work (${value})`}
+                    className={cn(
+                      tileClassName,
+                      CONTROL_HOVER_TRANSITION,
+                      "cursor-pointer hover:border-primary/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                    )}
+                  >
+                    {tileBody}
+                  </button>
+                );
+              }
+              return (
+                <div key={label} className={tileClassName}>
+                  {tileBody}
+                </div>
+              );
+            })}
           </section>
         ) : null}
 
@@ -369,12 +480,12 @@ export function GlobalDashboard() {
 
           <section aria-labelledby="active-heading" className="min-w-0 max-w-full">
             <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="active-heading" className="text-xs font-semibold uppercase tracking-wider">Active work</h2><span className="text-[10px] text-muted-foreground">{snapshot.active.length}</span></div>
-            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
+            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
           </section>
 
           <section aria-labelledby="recent-heading" className="min-w-0 max-w-full">
             <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span></div>
-            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
+            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
           </section>
 
           {snapshot.unavailableSources.length > 0 ? <p className="text-[11px] text-muted-foreground">Temporarily unavailable: {snapshot.unavailableSources.map((source) => source === "bb" ? "BB" : source === "ollama-fleet" ? "Ollama Fleet" : "Redteam").join(", ")}. Available sources remain live.</p> : null}

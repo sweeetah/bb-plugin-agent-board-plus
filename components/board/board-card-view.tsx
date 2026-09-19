@@ -102,9 +102,11 @@ export function BoardCardView({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span
+              key={card.title}
               className={cn(
                 "min-w-0 flex-1 truncate font-medium",
                 card.status === "completed" && "text-muted-foreground",
+                !noMotion && "ab-activity-in",
               )}
               title={card.title}
             >

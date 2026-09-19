@@ -106,6 +106,34 @@ describe("global operations rendering", () => {
     slot.unmount();
   });
 
+  it("makes the whole attention card the open affordance, with no separate Open button", async () => {
+    const item = attention();
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], attention: [item], counts: { active: 0, waiting: 0, attention: 1, recent: 0, unattended: 0, failures: 0 } }) } });
+    await slot.findByText("Approval required");
+
+    const card = slot.container.querySelector<HTMLElement>('[data-global-card="attention"]')!;
+    expect(card.getAttribute("role")).toBe("button");
+    const buttons = Array.from(card.querySelectorAll("button"));
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.textContent).toContain("Dismiss");
+
+    card.click();
+    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_auth" });
+    slot.unmount();
+  });
+
+  it("dismissing an attention card does not also navigate", async () => {
+    const item = attention();
+    const dismiss = vi.fn(async () => ({ dismissed: 1 }));
+    const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], attention: [item], counts: { active: 0, waiting: 0, attention: 1, recent: 0, unattended: 0, failures: 0 } }), dismiss_attention: dismiss } });
+    await slot.findByText("Approval required");
+
+    slot.getAllByLabelText("Dismiss Auth refactor")[0]!.click();
+    expect(dismiss).toHaveBeenCalled();
+    expect(slot.inspection.navigateCalls).toHaveLength(0);
+    slot.unmount();
+  });
+
   it("renders failed recent work statically with bounded output", async () => {
     const failed = execution("bb:failed", { card: boardCard({ key: "failed", title: "Deploy test", status: "failed", completedAt: Date.now() - 500, durationMs: 2_000, errorPreview: "Provisioning failed", activity: null }) });
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot({ active: [], recent: [failed], counts: { active: 0, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) } });
@@ -231,6 +259,58 @@ describe("global operations rendering", () => {
     const activeGrid = slot.container.querySelector<HTMLElement>("[data-global-grid='active']");
     expect(activeGrid?.className).toContain("grid-cols-[minmax(0,1fr)]");
     expect(activeGrid?.className).toContain("md:grid-cols-[repeat(2,minmax(0,1fr))]");
+    slot.unmount();
+  });
+});
+
+describe("project name badge", () => {
+  it("badges an execution scoped to a real project in both Active work and Recently completed", async () => {
+    const active = execution("bb:auth", { projectId: "proj_1" });
+    const recent = execution("bb:done", {
+      projectId: "proj_1",
+      card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now() - 1_000, durationMs: 5_000, activity: null }),
+    });
+    const slot = mountGlobal({
+      rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
+      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false }] },
+    });
+    await slot.findByText("Auth refactor");
+    await slot.findByText("Finished run");
+    const badges = slot.container.querySelectorAll('[data-part="project-badge"]');
+    expect(badges).toHaveLength(2);
+    for (const badge of Array.from(badges)) expect(badge.textContent).toBe("Nova Launch");
+    slot.unmount();
+  });
+
+  it("shows no badge when the execution has no projectId", async () => {
+    const active = execution("bb:auth", { projectId: null });
+    const recent = execution("bb:done", {
+      projectId: null,
+      card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now() - 1_000, durationMs: 5_000, activity: null }),
+    });
+    const slot = mountGlobal({
+      rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
+      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false }] },
+    });
+    await slot.findByText("Auth refactor");
+    await slot.findByText("Finished run");
+    expect(slot.container.querySelectorAll('[data-part="project-badge"]')).toHaveLength(0);
+    slot.unmount();
+  });
+
+  it("shows no badge when the projectId resolves to the personal project", async () => {
+    const active = execution("bb:auth", { projectId: "proj_personal" });
+    const recent = execution("bb:done", {
+      projectId: "proj_personal",
+      card: boardCard({ key: "done", title: "Finished run", status: "completed", completedAt: Date.now() - 1_000, durationMs: 5_000, activity: null }),
+    });
+    const slot = mountGlobal({
+      rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
+      sidebarThreads: { projects: [{ id: "proj_personal", name: "Personal", isPersonal: true }] },
+    });
+    await slot.findByText("Auth refactor");
+    await slot.findByText("Finished run");
+    expect(slot.container.querySelectorAll('[data-part="project-badge"]')).toHaveLength(0);
     slot.unmount();
   });
 });
@@ -602,7 +682,7 @@ describe("attending to unattended work", () => {
 
     await slot.findByText("Nightly migration");
     expect(markers()).toHaveLength(1);
-    expect(slot.getByText("Unattended").parentElement!.textContent).toContain("1");
+    expect(slot.getByText("Completed").parentElement!.textContent).toContain("1");
 
     slot.container
       .querySelector<HTMLElement>('[data-global-card="recent"]')!
@@ -656,6 +736,35 @@ describe("attending to unattended work", () => {
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
     await slot.findByText("Nightly migration");
     expect(markers()).toHaveLength(1);
+
+    slot.unmount();
+  });
+
+  it("locates the first unattended row when the summary tile is clicked", async () => {
+    const slot = mountGlobal({ rpc: { global_dashboard: unattendedRecent } });
+
+    await slot.findByText("Nightly migration");
+    const tile = slot.getByRole("button", { name: /scroll to completed work/i });
+    const row = slot.container.querySelector<HTMLElement>('[data-global-card="recent"][data-unattended="true"]')!;
+    expect(row).not.toBeNull();
+    expect(row.classList.contains("ab-row-locate")).toBe(false);
+
+    tile.click();
+
+    expect(row.classList.contains("ab-row-locate")).toBe(true);
+
+    slot.unmount();
+  });
+
+  it("renders a plain, non-interactive Completed tile when there is nothing to locate", async () => {
+    const slot = mountGlobal({
+      rpc: {
+        global_dashboard: () => snapshot({ active: [], recent: [], counts: { active: 0, waiting: 0, attention: 0, recent: 0, unattended: 0, failures: 0 } }),
+      },
+    });
+
+    await slot.findByText("Completed");
+    expect(slot.queryByRole("button", { name: /scroll to completed work/i })).toBeNull();
 
     slot.unmount();
   });

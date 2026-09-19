@@ -246,8 +246,14 @@
   opacity: 0.45;
 }
 
-/* --- 4. Current-activity change: the old line fades upward while the new
-        line enters from below (250ms, absolute overlay keeps layout). --- */
+/* --- 4. Streamed-text change: the old line fades upward while the new line
+        enters from below (250ms, absolute overlay keeps layout). Same pair
+        also used, `-in` only, as a plain keyed cross-fade wherever a live
+        card's title or public-update text replaces itself in one commit
+        (global-dashboard.tsx, board-card-view.tsx) -- there is no separate
+        outgoing node to overlay for those, so only the entrance half
+        applies; the overlay exit stays reserved for the single-agent hero
+        view, which has the room and singular focus to carry it. ------- */
 @keyframes ab-activity-in {
   from {
     opacity: 0;
@@ -1233,6 +1239,39 @@
   }
 }
 
+/* --- 20. Completed locate: clicking the "Completed" summary tile scrolls
+         the first unattended row into view and gives it one green pulse --
+         the same hue as the tile's left-border accent and the row's own
+         indicator dot (global-dashboard.tsx), so the click reads as a single
+         green thread from the number to the row rather than a generic
+         highlight (a continuity cue, not a new colour vocabulary).
+
+         One shot, no transform, no bounce: the row is still travelling under
+         the scroll when this starts, so it must never also move under the
+         eye while the viewport is already moving it -- box-shadow and
+         background only. `--ab-ease-out`'s crisp-arrival curve is asked for
+         both keyframe segments, which is what gives a fast rise into the
+         ring (0-16%) and a long, calm decay out of it (16-100%) rather than
+         a mechanical linear fade -- one property, one curve, one lobe. ---- */
+@keyframes ab-row-locate {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, #10b981 55%, transparent);
+    background-color: color-mix(in srgb, #10b981 12%, transparent);
+  }
+  16% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, #10b981 45%, transparent);
+    background-color: color-mix(in srgb, #10b981 12%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, #10b981 0%, transparent);
+    background-color: color-mix(in srgb, #10b981 0%, transparent);
+  }
+}
+
+.ab-row-locate {
+  animation: ab-row-locate 1100ms var(--ab-ease-out) both;
+}
+
 /* --- Reduced motion: no travel, no sweeps, no slides, no pulsing. Status
         stays perfectly readable through glyphs, chips, and text. ------ */
 @media (prefers-reduced-motion: reduce) {
@@ -1256,7 +1295,8 @@
   .ab-col-enter,
   .ab-view-enter,
   .ab-view-exit,
-  .ab-card-exit {
+  .ab-card-exit,
+  .ab-row-locate {
     animation: none !important;
   }
 
@@ -1330,7 +1370,8 @@
 [data-motion="reduced"] .ab-col-enter,
 [data-motion="reduced"] .ab-view-enter,
 [data-motion="reduced"] .ab-view-exit,
-[data-motion="reduced"] .ab-card-exit {
+[data-motion="reduced"] .ab-card-exit,
+[data-motion="reduced"] .ab-row-locate {
   animation: none !important;
 }
 

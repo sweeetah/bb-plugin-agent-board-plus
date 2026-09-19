@@ -16,7 +16,7 @@ const STATUS_STYLE: Record<BoardCardStatus, string> = {
   queued: "bg-muted text-muted-foreground border-border",
   starting: "bg-muted text-muted-foreground border-border",
   running: "bg-primary/10 text-primary border-primary/30",
-  waiting: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30",
+  waiting: "bg-violet-400/10 text-violet-500 dark:text-violet-300 border-violet-400/30",
   completed: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
   failed: "bg-destructive/10 text-destructive border-destructive/30",
   interrupted: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/30",

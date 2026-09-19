@@ -212,7 +212,7 @@ export function SingleAgentFocus({
 
           {/* Waiting state: never hidden, never buried. */}
           {hero.status === "waiting" ? (
-            <p className="mt-2.5 flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-400">
+            <p className="mt-2.5 flex items-center gap-1.5 rounded-md bg-violet-400/10 px-2 py-1.5 text-xs text-violet-500 dark:text-violet-300">
               <Icon name="AlertTriangle" className="size-3" aria-hidden="true" />
               <span className="min-w-0 truncate">{hero.waitingOn ?? "Waiting"}</span>
             </p>
