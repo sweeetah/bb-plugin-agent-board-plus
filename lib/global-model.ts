@@ -246,6 +246,10 @@ export function deriveAttentionItems(
     .slice(0, BOARD_LIMITS.globalAttentionItems);
 }
 
+function finishedAtOf(execution: GlobalExecution): number {
+  return execution.card.completedAt ?? execution.updatedAt;
+}
+
 /** Build the complete bounded global page model from independently collected sources. */
 export function buildGlobalDashboard(
   groups: readonly GlobalExecutionGroup[],
@@ -268,7 +272,10 @@ export function buildGlobalDashboard(
     .filter((execution) =>
       ["completed", "failed", "interrupted", "skipped"].includes(execution.card.status),
     )
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+    // Order by when the run finished, not when the thread row last changed:
+    // marking a thread read bumps its row, and confirming a finished run must
+    // not shuffle the list under the pointer.
+    .sort((a, b) => finishedAtOf(b) - finishedAtOf(a) || a.key.localeCompare(b.key))
     .slice(0, BOARD_LIMITS.globalRecentExecutions);
   const allAttention = deriveAttentionItems(groups, options.now);
   const dismissed = options.dismissedKeys ?? new Set<string>();

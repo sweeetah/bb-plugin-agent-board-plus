@@ -5,6 +5,7 @@ import {
   DISMISSAL_LIMITS,
   DismissalStore,
   attentionDismissalKey,
+  resolvedDismissals,
   type KvLike,
 } from "@/lib/dismissals";
 
@@ -34,19 +35,53 @@ const condition = {
 };
 
 describe("attentionDismissalKey", () => {
-  it("keys an unchanged condition identically across re-derivation", () => {
-    // Same execution, same type, same source updatedAt → same key.
+  it("keys a condition by execution and type only", () => {
     expect(attentionDismissalKey(condition)).toBe(attentionDismissalKey({ ...condition }));
-    expect(attentionDismissalKey(condition)).toBe("bb:thr_auth::failed::1700000000000");
+    expect(attentionDismissalKey(condition)).toBe("bb:thr_auth::failed");
   });
 
-  it("distinguishes type and condition version on the same execution", () => {
+  it("ignores updatedAt churn (sibling updates, mark-read)", () => {
+    const churned = { ...condition, updatedAt: 1_700_000_001_234 };
+    expect(attentionDismissalKey(churned)).toBe(
+      attentionDismissalKey(condition),
+    );
+  });
+
+  it("distinguishes attention types on the same execution", () => {
     expect(attentionDismissalKey({ ...condition, type: "waiting" as const })).not.toBe(
       attentionDismissalKey(condition),
     );
-    expect(attentionDismissalKey({ ...condition, updatedAt: 1_700_000_001_234 })).not.toBe(
-      attentionDismissalKey(condition),
-    );
+  });
+});
+
+describe("resolvedDismissals", () => {
+  const key = "bb:thr_auth::failed";
+  it("releases a dismissal once its execution is seen without the condition", () => {
+    expect(resolvedDismissals(new Set([key]), { executions: new Set(["bb:thr_auth"]), openKeys: new Set() })).toEqual([key]);
+  });
+  it("keeps it while the condition is still open", () => {
+    expect(resolvedDismissals(new Set([key]), { executions: new Set(["bb:thr_auth"]), openKeys: new Set([key]) })).toEqual([]);
+  });
+  it("keeps it when the execution is outside the bounded view", () => {
+    expect(resolvedDismissals(new Set([key]), { executions: new Set(), openKeys: new Set() })).toEqual([]);
+  });
+});
+
+describe("legacy versioned keys", () => {
+  it("normalizes stored keys so earlier dismissals keep holding", async () => {
+    const kv = new FakeKv();
+    kv.rows.set(DISMISSAL_LIMITS.storageKey, { "bb:thr_auth::failed::1700000000000": 5 });
+    const store = new DismissalStore(kv, () => 100);
+    expect(await store.keys()).toEqual(new Set(["bb:thr_auth::failed"]));
+  });
+
+  it("forgets specific keys", async () => {
+    const kv = new FakeKv();
+    const store = new DismissalStore(kv, () => 100);
+    await store.dismiss("a::failed");
+    await store.dismiss("b::waiting");
+    await store.forget(["a::failed"]);
+    expect(await store.keys()).toEqual(new Set(["b::waiting"]));
   });
 });
 
@@ -78,8 +113,8 @@ describe("DismissalStore", () => {
   it("stores everything in exactly one bounded kv row", async () => {
     const kv = new FakeKv();
     const store = new DismissalStore(kv, () => 100);
-    await store.dismiss("a::failed::1");
-    await store.dismiss("b::waiting::2");
+    await store.dismiss("a::failed");
+    await store.dismiss("b::waiting");
     expect(kv.rows.size).toBe(1);
     expect(kv.rows.has(DISMISSAL_LIMITS.storageKey)).toBe(true);
     expect(await kv.list("attention")).toEqual([DISMISSAL_LIMITS.storageKey]);
@@ -89,14 +124,14 @@ describe("DismissalStore", () => {
     const kv = new FakeKv();
     const store = new DismissalStore(kv, () => 100);
     for (let i = 0; i < DISMISSAL_LIMITS.maxEntries + 3; i += 1) {
-      await store.dismiss(`exec:${i}::failed::1`);
+      await store.dismiss(`exec:${i}::failed`);
     }
     expect(await store.count()).toBe(DISMISSAL_LIMITS.maxEntries);
     const keys = await store.keys();
-    expect(keys.has("exec:0::failed::1")).toBe(false); // oldest evicted
-    expect(keys.has("exec:1::failed::1")).toBe(false);
-    expect(keys.has("exec:2::failed::1")).toBe(false);
-    expect(keys.has(`exec:${DISMISSAL_LIMITS.maxEntries + 2}::failed::1`)).toBe(true); // newest kept
+    expect(keys.has("exec:0::failed")).toBe(false); // oldest evicted
+    expect(keys.has("exec:1::failed")).toBe(false);
+    expect(keys.has("exec:2::failed")).toBe(false);
+    expect(keys.has(`exec:${DISMISSAL_LIMITS.maxEntries + 2}::failed`)).toBe(true); // newest kept
   });
 
   it("acts empty (fail-open) when storage reads fail", async () => {

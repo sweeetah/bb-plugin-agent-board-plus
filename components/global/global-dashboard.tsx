@@ -1,5 +1,5 @@
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBbNavigate, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import type { AttentionItem, GlobalExecution } from "@/contract/rpc";
 import { useGlobalDashboard } from "@/hooks/useGlobalDashboard";
@@ -268,6 +268,42 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
   );
 }
 
+const CONFIRM_EXIT_MS = 180;
+
+/**
+ * Stays mounted for its exit so it can fade out and fold its width away
+ * instead of snapping the title row sideways. While leaving it is hidden from
+ * assistive tech and can't be clicked twice.
+ */
+function ConfirmButton({ visible, reducedMotion, title, onConfirm }: { visible: boolean; reducedMotion: boolean; title: string; onConfirm: () => void }) {
+  const [mounted, setMounted] = useState(visible);
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      return;
+    }
+    if (reducedMotion) {
+      setMounted(false);
+      return;
+    }
+    const timer = setTimeout(() => setMounted(false), CONFIRM_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [visible, reducedMotion]);
+  if (!mounted && !visible) return null;
+  const leaving = !visible;
+  return (
+    <span
+      data-part="confirm-completed"
+      className={cn("ab-confirm inline-flex overflow-hidden", !reducedMotion && (leaving ? "ab-confirm-out" : "ab-confirm-in"))}
+      aria-hidden={leaving ? true : undefined}
+    >
+      <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px]" disabled={leaving} onClick={onConfirm} aria-label={`Confirm ${title}`}>
+        Confirm
+      </Button>
+    </span>
+  );
+}
+
 function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
   const navigate = useBbNavigate();
   const card = execution.card;
@@ -299,7 +335,8 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, 
     >
       <Icon name={card.status === "failed" ? "AlertCircle" : card.status === "interrupted" ? "AlertTriangle" : "CircleCheck"} className={cn("mt-0.5 size-4 shrink-0", card.status === "failed" ? "text-destructive" : card.status === "interrupted" ? "text-orange-600 dark:text-orange-400" : "text-emerald-600 dark:text-emerald-400")} aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        {/* Centered, not baseline: the dot has no text baseline to sit on. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
           <h3 data-part="recent-title" className="min-w-0 flex-1 truncate text-sm font-medium">{card.title}</h3>
           {card.unattended ? (
             <span
@@ -333,7 +370,16 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, 
         </p>
         {card.errorPreview !== null || card.outputPreview !== null ? <p data-part="recent-summary" className={cn("mt-1 min-w-0 max-w-full line-clamp-2 text-xs [overflow-wrap:anywhere]", card.errorPreview !== null ? "text-destructive" : "text-muted-foreground")}>{card.errorPreview ?? card.outputPreview}</p> : null}
       </div>
-      <div data-part="card-actions" {...stopCardActivation} className="flex max-w-full shrink-0 flex-col gap-1 sm:flex-row">
+      {/* -mt-1 centres the 28px buttons on the 20px title line. */}
+      <div data-part="card-actions" {...stopCardActivation} className="-mt-1 flex max-w-full shrink-0 flex-col gap-1 sm:flex-row">
+        {/* Acknowledge a finished run without opening it; the optimistic
+            attended state clears the marker, so the button leaves with it. */}
+        <ConfirmButton
+          visible={card.unattended && card.threadId !== null}
+          reducedMotion={reducedMotion}
+          title={card.title}
+          onConfirm={() => onAttend(card.threadId)}
+        />
         {timelineTarget !== null ? <ExecutionTimelineDialog target={timelineTarget} /> : null}
       </div>
     </article>

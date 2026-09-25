@@ -1272,6 +1272,42 @@
   animation: ab-row-locate 1100ms var(--ab-ease-out) both;
 }
 
+/* --- Confirm (Recent rows): a quick fade-and-scale in; on the way out it
+        also folds its width to zero so the badges beside it glide over
+        rather than jump. Exit length matches CONFIRM_EXIT_MS. ------------ */
+@keyframes ab-confirm-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ab-confirm-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+    max-width: 6rem;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+    max-width: 0;
+  }
+}
+
+.ab-confirm-in {
+  animation: ab-confirm-in var(--ab-quick) var(--ab-ease-out) both;
+}
+
+.ab-confirm-out {
+  animation: ab-confirm-out 180ms ease-in both;
+  pointer-events: none;
+}
+
 /* --- Reduced motion: no travel, no sweeps, no slides, no pulsing. Status
         stays perfectly readable through glyphs, chips, and text. ------ */
 @media (prefers-reduced-motion: reduce) {
@@ -1296,6 +1332,8 @@
   .ab-view-enter,
   .ab-view-exit,
   .ab-card-exit,
+  .ab-confirm-in,
+  .ab-confirm-out,
   .ab-row-locate {
     animation: none !important;
   }
@@ -1371,6 +1409,8 @@
 [data-motion="reduced"] .ab-view-enter,
 [data-motion="reduced"] .ab-view-exit,
 [data-motion="reduced"] .ab-card-exit,
+[data-motion="reduced"] .ab-confirm-in,
+[data-motion="reduced"] .ab-confirm-out,
 [data-motion="reduced"] .ab-row-locate {
   animation: none !important;
 }

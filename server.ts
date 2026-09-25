@@ -87,14 +87,24 @@ export default async function plugin(bb: BbPluginApi) {
     global_dashboard: async ({ fresh }) => {
       const dismissedKeys = await dismissals.keys();
       const snapshot = await collector.globalDashboard({ fresh, dismissedKeys });
+      // Forget dismissals only once their condition is seen resolved, so the
+      // next genuine occurrence surfaces again. Best effort: never fail the page.
+      const resolved = collector.resolvedDismissals(dismissedKeys);
+      if (resolved.length > 0) {
+        try {
+          await dismissals.forget(resolved);
+        } catch (cause) {
+          bb.log.warn(`dismissal cleanup failed: ${String(cause)}`);
+        }
+      }
       watcher.touchGlobal();
       redteamPoller.observeGlobal(collector.isGlobalRedteamActive());
       fleetPoller.observe(collector.isFleetActive());
       return snapshot;
     },
-    dismiss_attention: async ({ executionKey, type, updatedAt }) => {
+    dismiss_attention: async ({ executionKey, type }) => {
       const dismissed = await dismissals.dismiss(
-        attentionDismissalKey({ executionKey, type, updatedAt }),
+        attentionDismissalKey({ executionKey, type }),
       );
       // Only the global snapshot changed; per-thread caches stay warm.
       collector.invalidateGlobal();

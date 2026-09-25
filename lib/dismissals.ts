@@ -6,12 +6,15 @@
 // stays visible in Active/Recent sections and returns automatically when the
 // underlying condition genuinely changes.
 //
-// Identity: a dismissal is keyed by (executionKey, attention type, and the
-// version of the underlying condition — the attention item's `updatedAt`,
-// which is the source execution row's updatedAt). That version is stable
-// across re-derivation of an unchanged condition (so it stays dismissed) but
-// changes when the execution updates (new failure, new waiting reason, new
-// message), so a genuinely new condition reappears.
+// Identity: a dismissal is keyed by (executionKey, attention type). It holds
+// until the board OBSERVES that execution without that condition (it re-ran,
+// recovered, stopped waiting) — see resolvedDismissals(). Only then is it
+// forgotten, so a genuinely new occurrence reappears.
+//
+// Earlier keys also carried the execution group's updatedAt. That timestamp is
+// the max over the whole thread family, so a sibling finishing, a rename, or
+// even opening the thread (mark-read) changed it and resurrected dismissed
+// items at random times. Legacy keys are normalized on read.
 //
 // Persistence: one bounded JSON row in bb.storage.kv ("attention-dismissals"),
 // a map of key → storedAt. The plugin keeps no other durable state.
@@ -40,9 +43,31 @@ export type DismissalMap = Record<string, number>; // key → storedAt
 export function attentionDismissalKey(item: {
   executionKey: string;
   type: AttentionType;
-  updatedAt: number;
 }): string {
-  return `${item.executionKey}::${item.type}::${item.updatedAt}`;
+  return `${item.executionKey}::${item.type}`;
+}
+
+/** Strip the legacy `::<updatedAt>` version suffix from a stored key. */
+export function normalizeDismissalKey(key: string): string {
+  return key.replace(/::\d+$/, "");
+}
+
+/**
+ * Dismissals whose condition the board has now seen resolved: the execution
+ * is present in the collected view but no longer carries that attention type.
+ * An execution merely absent from the bounded view proves nothing, so its
+ * dismissal is kept.
+ */
+export function resolvedDismissals(
+  dismissedKeys: ReadonlySet<string>,
+  observed: { executions: ReadonlySet<string>; openKeys: ReadonlySet<string> },
+): string[] {
+  const resolved: string[] = [];
+  for (const key of dismissedKeys) {
+    const executionKey = key.slice(0, key.lastIndexOf("::"));
+    if (observed.executions.has(executionKey) && !observed.openKeys.has(key)) resolved.push(key);
+  }
+  return resolved;
 }
 
 /** Prune to the cap, evicting the oldest stored entries first. */
@@ -67,7 +92,13 @@ export class DismissalStore {
   private async read(): Promise<DismissalMap> {
     try {
       const value = await this.kv.get<DismissalMap>(DISMISSAL_LIMITS.storageKey);
-      return value && typeof value === "object" ? value : {};
+      if (!value || typeof value !== "object") return {};
+      const entries: DismissalMap = {};
+      for (const [key, storedAt] of Object.entries(value)) {
+        const normalized = normalizeDismissalKey(key);
+        entries[normalized] = Math.max(entries[normalized] ?? 0, storedAt);
+      }
+      return entries;
     } catch {
       return {}; // unreadable storage: act empty rather than failing the board
     }
@@ -93,6 +124,14 @@ export class DismissalStore {
     entries[key] = this.now();
     await this.write(entries);
     return Object.keys(pruneDismissals(entries)).length;
+  }
+
+  /** Forget specific dismissals (their condition was observed resolved). */
+  async forget(keys: readonly string[]): Promise<void> {
+    if (keys.length === 0) return;
+    const entries = await this.read();
+    for (const key of keys) delete entries[key];
+    await this.write(entries);
   }
 
   /** Forget every dismissal. */

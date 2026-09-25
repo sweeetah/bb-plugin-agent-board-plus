@@ -40,7 +40,12 @@ export const BOARD_LIMITS = {
   redteamMaxCards: 60,
   /** Max recent-activity entries kept per execution feed. */
   feedEntriesPerExecution: 6,
-  /** Global dashboard: one bounded cross-project thread query. */
+  /**
+   * Global dashboard: one bounded cross-project thread query. BB orders an
+   * unfiltered list by project (then creation), not recency, so the scan is
+   * wide and the recency window is cut locally after sorting by updatedAt.
+   */
+  globalThreadScanRows: 1_000,
   globalThreadRows: 64,
   /** Logical execution groups shown/enriched at once. */
   globalActiveExecutions: 8,

@@ -272,7 +272,7 @@ describe("project name badge", () => {
     });
     const slot = mountGlobal({
       rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
-      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false }] },
+      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false, href: "/projects/proj_1", settingsHref: "/projects/proj_1/settings" }] },
     });
     await slot.findByText("Auth refactor");
     await slot.findByText("Finished run");
@@ -290,7 +290,7 @@ describe("project name badge", () => {
     });
     const slot = mountGlobal({
       rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
-      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false }] },
+      sidebarThreads: { projects: [{ id: "proj_1", name: "Nova Launch", isPersonal: false, href: "/projects/proj_1", settingsHref: "/projects/proj_1/settings" }] },
     });
     await slot.findByText("Auth refactor");
     await slot.findByText("Finished run");
@@ -306,7 +306,7 @@ describe("project name badge", () => {
     });
     const slot = mountGlobal({
       rpc: { global_dashboard: () => snapshot({ active: [active], recent: [recent], counts: { active: 1, waiting: 0, attention: 0, recent: 1, unattended: 0, failures: 0 } }) },
-      sidebarThreads: { projects: [{ id: "proj_personal", name: "Personal", isPersonal: true }] },
+      sidebarThreads: { projects: [{ id: "proj_personal", name: "Personal", isPersonal: true, href: "/projects/proj_personal", settingsHref: "/projects/proj_personal/settings" }] },
     });
     await slot.findByText("Auth refactor");
     await slot.findByText("Finished run");
@@ -692,6 +692,50 @@ describe("attending to unattended work", () => {
     await slot.findByText("Nightly migration");
     expect(markers()).toHaveLength(0);
     expect(marked).toContainEqual({ threadId: "thr_done" });
+
+    slot.unmount();
+  });
+
+  it("confirms a finished row without opening it, then hides the button", async () => {
+    const marked: unknown[] = [];
+    const slot = mountGlobal({
+      rpc: {
+        global_dashboard: unattendedRecent,
+        mark_attended: (input: unknown) => {
+          marked.push(input);
+          return { marked: true };
+        },
+      },
+    });
+
+    await slot.findByText("Nightly migration");
+    const confirm = slot.getByRole("button", { name: "Confirm Nightly migration" });
+    expect(markers()).toHaveLength(1);
+
+    confirm.click();
+
+    await slot.findByText("Nightly migration");
+    expect(markers()).toHaveLength(0);
+    expect(slot.queryByRole("button", { name: "Confirm Nightly migration" })).toBeNull();
+    expect(marked).toContainEqual({ threadId: "thr_done" });
+    expect(slot.inspection.navigateCalls).toHaveLength(0);
+
+    slot.unmount();
+  });
+
+  it("offers no Confirm button on rows already seen", async () => {
+    const slot = mountGlobal({
+      rpc: {
+        global_dashboard: () => {
+          const result = unattendedRecent();
+          result.recent[0]!.card.unattended = false;
+          return result;
+        },
+      },
+    });
+
+    await slot.findByText("Nightly migration");
+    expect(slot.queryByRole("button", { name: /^Confirm / })).toBeNull();
 
     slot.unmount();
   });

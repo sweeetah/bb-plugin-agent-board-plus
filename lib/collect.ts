@@ -36,6 +36,7 @@ import {
 } from "./global-model";
 import { FleetSource, scopedFleetCards, addFleetGroups, fleetTimelineEvents, fleetActive } from "./fleet-source";
 import { normalizeBbTimeline } from "./timeline-model";
+import { attentionDismissalKey, resolvedDismissals } from "./dismissals";
 
 /** Output of board_snapshot (shape matches contract/rpc.ts). */
 export interface BoardSnapshot {
@@ -74,9 +75,19 @@ export class BoardCollector {
   private readonly outputCache = new Map<string, CacheEntry<string | null>>();
   private readonly modelCache = new Map<string, CacheEntry<string | null>>();
   private providersCache: CacheEntry<Map<string, string>> | null = null;
+  /**
+   * Enrichment for FINISHED global representatives, keyed by id + updatedAt.
+   * Any new BB activity bumps updatedAt and so misses the key, which is why
+   * this cache (unlike the TTL caches) safely survives invalidate(): without
+   * it every thread change refetched timeline/model/output for every recent
+   * card on the dashboard.
+   */
+  private readonly terminalFactsCache = new Map<string, GlobalFacts>();
   private readonly inflight = new Map<string, { promise: Promise<BoardSnapshot>; generation: number }>();
   private readonly snapshotCache = new Map<string, CacheEntry<BoardSnapshot>>();
   private globalSnapshotCache: CacheEntry<GlobalDashboardSnapshot> | null = null;
+  /** Executions and open attention conditions seen by the last global collect. */
+  private globalObserved: { executions: Set<string>; openKeys: Set<string> } | null = null;
   private globalInflight: { promise: Promise<GlobalDashboardSnapshot>; generation: number } | null = null;
   private readonly executionTimelineCache = new Map<string, CacheEntry<ExecutionTimeline>>();
   private readonly executionTimelineInflight = new Map<string, { promise: Promise<ExecutionTimeline>; generation: number }>();
@@ -307,8 +318,11 @@ export class BoardCollector {
       { label: string | null; output: string | null }
     >();
     const timelines = new Map<string, TimelineResponse>();
-    for (const row of rows) {
-      const timeline = await this.timelineOf(row.id);
+    const fetchedTimelines = await mapWithConcurrency(rows, TREE_FETCH_CONCURRENCY, (row) =>
+      this.timelineOf(row.id),
+    );
+    rows.forEach((row, index) => {
+      const timeline = fetchedTimelines[index]!;
       timelines.set(row.id, timeline);
       for (const item of delegationIndex(timeline)) {
         if (item.childRef && !delegationsByChild.has(item.childRef)) {
@@ -318,11 +332,11 @@ export class BoardCollector {
           });
         }
       }
-    }
+    });
 
-    for (const row of rows) {
+    const cardsByRow = await mapWithConcurrency(rows, TREE_FETCH_CONCURRENCY, async (row) => {
       const timeline = timelines.get(row.id);
-      if (!timeline) continue;
+      if (!timeline) return [];
       const isRoot = row.id === rootThreadId;
       const needsOutput = row.status === "idle" || (!isRoot && row.status === "error");
       const needsEvents = row.status === "error";
@@ -346,8 +360,9 @@ export class BoardCollector {
         childThreadIds: childIds.get(row.id) ?? [],
       };
       const delegation = isRoot ? null : (delegationsByChild.get(row.id) ?? null);
-      for (const card of normalizeThread(facts, ctx, delegation)) cards.push(card);
-    }
+      return normalizeThread(facts, ctx, delegation);
+    });
+    for (const rowCards of cardsByRow) cards.push(...rowCards);
 
     // Root summary carries goal + context window usage from the root timeline.
     const rootTimeline = timelines.get(rootThreadId);
@@ -460,6 +475,15 @@ export class BoardCollector {
     const fleetSnapshot = fleetResult.status === "fulfilled" ? await this.fleet.collect() : null;
     const combined = fleetSnapshot ? addFleetGroups(groups, fleetSnapshot) : groups;
     if (fleetSnapshot) partial ||= fleetSnapshot.truncated;
+    // Raw conditions (before the 24h terminal window) so an old but still
+    // failed execution never counts as "resolved" for dismissal cleanup.
+    const openKeys = new Set<string>();
+    for (const group of combined) {
+      for (const card of group.cards) {
+        if (card.attention) openKeys.add(attentionDismissalKey({ executionKey: group.key, type: card.attention.type }));
+      }
+    }
+    this.globalObserved = { executions: new Set(combined.map((group) => group.key)), openKeys };
     return buildGlobalDashboard(combined, {
       now: this.now(),
       partial,
@@ -472,9 +496,10 @@ export class BoardCollector {
     const listed = await this.sdk.threads.list({
       archived: false,
       includeHidden: true,
-      limit: BOARD_LIMITS.globalThreadRows,
+      limit: BOARD_LIMITS.globalThreadScanRows,
     });
-    const rows = listed as ThreadRowLike[];
+    const scanned = listed as ThreadRowLike[];
+    const rows = globalRecencyWindow(scanned);
     const grouped = groupGlobalThreadRows(rows);
     const ranked = [...grouped].sort((a, b) => b.updatedAt - a.updatedAt);
     const live = ranked.filter((group) => group.rows.some((row) => isGlobalNonterminal(row)));
@@ -493,16 +518,8 @@ export class BoardCollector {
       const summaryCards = group.rows
         .filter((row) => row.id !== representative.id)
         .map((row) => globalSummaryCard(row, row.id === group.root.id, ctx));
-      const timeline = await this.timelineOf(representative.id);
-      const status = threadBoardStatus(representative, timeline.rows);
-      const [model, output, events, queuedMessages] = await Promise.all([
-        this.modelOf(representative.id),
-        status === "completed" ? this.outputOf(representative.id) : Promise.resolve(null),
-        status === "failed" ? this.eventsTail(representative.id) : Promise.resolve(undefined),
-        (representative.queuedMessageCount ?? 0) > 0
-          ? this.queuedMessagesOf(representative.id)
-          : Promise.resolve(undefined),
-      ]);
+      const { timeline, model, output, events, queuedMessages } =
+        await this.globalFactsOf(representative);
       const childThreadIds = group.rows
         .filter((row) => row.parentThreadId === representative.id)
         .map((row) => row.id);
@@ -532,10 +549,43 @@ export class BoardCollector {
       groups,
       available: true,
       partial:
-        rows.length >= BOARD_LIMITS.globalThreadRows ||
+        scanned.length >= BOARD_LIMITS.globalThreadScanRows ||
+        rows.length < scanned.length ||
         live.length > BOARD_LIMITS.globalActiveExecutions ||
         terminal.length > BOARD_LIMITS.globalRecentExecutions,
     };
+  }
+
+  private async globalFactsOf(row: ThreadRowLike): Promise<GlobalFacts> {
+    const key = `${row.id}:${row.updatedAt}`;
+    const hit = this.terminalFactsCache.get(key);
+    if (hit) return hit;
+    const timeline = await this.timelineOf(row.id);
+    const status = threadBoardStatus(row, timeline.rows);
+    const [model, output, events, queuedMessages] = await Promise.all([
+      this.modelOf(row.id),
+      status === "completed" ? this.outputOf(row.id) : Promise.resolve(null),
+      status === "failed" ? this.eventsTail(row.id) : Promise.resolve(undefined),
+      (row.queuedMessageCount ?? 0) > 0
+        ? this.queuedMessagesOf(row.id)
+        : Promise.resolve(undefined),
+    ]);
+    const facts: GlobalFacts = { timeline, model, output, events, queuedMessages };
+    const terminal = status === "completed" || status === "failed" || status === "interrupted";
+    if (terminal && queuedMessages === undefined) {
+      this.terminalFactsCache.set(key, facts);
+      while (this.terminalFactsCache.size > BOARD_LIMITS.globalThreadRows) {
+        const oldest = this.terminalFactsCache.keys().next().value;
+        if (typeof oldest !== "string") break;
+        this.terminalFactsCache.delete(oldest);
+      }
+    }
+    return facts;
+  }
+
+  /** Dismissed keys whose condition the last global collect saw resolved. */
+  resolvedDismissals(dismissedKeys: ReadonlySet<string>): string[] {
+    return this.globalObserved ? resolvedDismissals(dismissedKeys, this.globalObserved) : [];
   }
 
   /** Fresh optional-source probe shared by the global active-scan poller. */
@@ -665,6 +715,17 @@ export class BoardCollector {
   }
 }
 
+/** Parallel SDK reads per board tree: fast, but never a request burst. */
+const TREE_FETCH_CONCURRENCY = 6;
+
+interface GlobalFacts {
+  timeline: TimelineResponse;
+  model: string | null;
+  output: string | null;
+  events: ThreadEventRow[] | undefined;
+  queuedMessages: QueuedMessageRow[] | undefined;
+}
+
 export interface GlobalThreadGroup {
   root: ThreadRowLike;
   rows: ThreadRowLike[];
@@ -695,6 +756,23 @@ export function groupGlobalThreadRows(rows: readonly ThreadRowLike[]): GlobalThr
     rows: groupedRows,
     updatedAt: Math.max(...groupedRows.map((row) => row.updatedAt)),
   }));
+}
+
+/**
+ * The rows the global dashboard groups: every live row (a long-running or
+ * waiting thread keeps its place however old it is) plus the most recently
+ * updated rows across ALL projects. BB returns the unfiltered list grouped by
+ * project, so taking its first N rows used to drop whole projects (Personal
+ * sorts last) no matter how recent their threads were.
+ */
+export function globalRecencyWindow(rows: readonly ThreadRowLike[]): ThreadRowLike[] {
+  const byRecency = [...rows].sort((a, b) => b.updatedAt - a.updatedAt);
+  const live = byRecency.filter(isGlobalNonterminal);
+  const liveIds = new Set(live.map((row) => row.id));
+  const recent = byRecency
+    .filter((row) => !liveIds.has(row.id))
+    .slice(0, Math.max(0, BOARD_LIMITS.globalThreadRows - live.length));
+  return [...live, ...recent];
 }
 
 function globalThreadTitle(row: ThreadRowLike): string {

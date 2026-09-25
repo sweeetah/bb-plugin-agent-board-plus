@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { BOARD_LIMITS } from "@/lib/board-model";
-import { BoardCollector, groupGlobalThreadRows } from "@/lib/collect";
+import { BoardCollector, globalRecencyWindow, groupGlobalThreadRows } from "@/lib/collect";
 
 function row(id: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -38,9 +38,9 @@ function makeCollector(options: {
   const rows = options.rows ?? [row("thr_root", { status: "active", title: "Root work" })];
   const sdk = {
     threads: {
-      list: vi.fn(async () => {
+      list: vi.fn(async ({ limit }: { limit?: number } = {}) => {
         if (options.listError) throw options.listError;
-        return rows;
+        return limit === undefined ? rows : rows.slice(0, limit);
       }),
       timeline: vi.fn(async ({ threadId }: { threadId: string }) => timeline({ rows: threadId.includes("active") || threadId === "thr_child" ? [activeWork()] : [] })),
       defaultExecutionOptions: vi.fn(async ({ threadId }: { threadId: string }) => threadId === "thr_nomodel" ? null : { model: "qwen3:8b" }),
@@ -66,7 +66,7 @@ describe("global BB collection", () => {
     ];
     const { collector, sdk } = makeCollector({ rows });
     const result = await collector.globalDashboard();
-    expect(sdk.threads.list).toHaveBeenCalledWith({ archived: false, includeHidden: true, limit: BOARD_LIMITS.globalThreadRows });
+    expect(sdk.threads.list).toHaveBeenCalledWith({ archived: false, includeHidden: true, limit: BOARD_LIMITS.globalThreadScanRows });
     expect(sdk.threads.list).toHaveBeenCalledTimes(1);
     expect(sdk.threads.timeline).toHaveBeenCalledTimes(1);
     expect(result.active).toHaveLength(1);
@@ -74,6 +74,40 @@ describe("global BB collection", () => {
     expect(result.active[0]!.card.threadId).toBe("thr_child");
     expect(result.active[0]!.card.model).toBe("qwen3:8b");
     expect(result.active[0]!.card.activity?.text).toBe("Reading src/auth.ts");
+  });
+
+  it("keeps recent threads from projects BB lists last (project-ordered list)", async () => {
+    // BB groups an unfiltered list by project; the Personal project sorts last.
+    const other = Array.from({ length: BOARD_LIMITS.globalThreadRows + 10 }, (_, index) =>
+      row(`thr_other_${index}`, { projectId: "proj_a", updatedAt: 100 + index }));
+    const personal = row("thr_personal", { projectId: "proj_personal", title: "Personal work", updatedAt: 5_000 });
+    const { collector } = makeCollector({ rows: [...other, personal] });
+    const result = await collector.globalDashboard();
+    expect(result.recent[0]!.card.threadId).toBe("thr_personal");
+  });
+
+  it("keeps old live threads in the window alongside the most recent rows", () => {
+    const stale = row("thr_live_old", { status: "active", updatedAt: 1 });
+    const recent = Array.from({ length: BOARD_LIMITS.globalThreadRows + 5 }, (_, index) =>
+      row(`thr_${index}`, { updatedAt: 100 + index }));
+    const window = globalRecencyWindow([stale, ...recent]);
+    expect(window).toHaveLength(BOARD_LIMITS.globalThreadRows);
+    expect(window.map((r) => r.id)).toContain("thr_live_old");
+    expect(window[1]!.id).toBe(`thr_${BOARD_LIMITS.globalThreadRows + 4}`);
+  });
+
+  it("reuses finished-thread enrichment across invalidations until the thread changes", async () => {
+    const rows = [row("thr_done", { status: "idle", updatedAt: 900 })];
+    const { collector, sdk } = makeCollector({ rows });
+    await collector.globalDashboard();
+    collector.invalidate();
+    await collector.globalDashboard();
+    expect(sdk.threads.list).toHaveBeenCalledTimes(2);
+    expect(sdk.threads.timeline).toHaveBeenCalledTimes(1);
+    rows[0] = row("thr_done", { status: "idle", updatedAt: 950 });
+    collector.invalidate();
+    await collector.globalDashboard();
+    expect(sdk.threads.timeline).toHaveBeenCalledTimes(2);
   });
 
   it("groups nested descendants without duplicate execution cards", () => {
@@ -161,7 +195,7 @@ describe("attention dismissal plumbing (global collect)", () => {
     expect(open.dismissedCount).toBe(0);
     expect(open.recent.some((entry) => entry.key === "bb:thr_fail")).toBe(true);
 
-    const key = `${item.executionKey}::${item.type}::${item.updatedAt}`;
+    const key = `${item.executionKey}::${item.type}`;
     const dismissed = await collector.globalDashboard({
       fresh: true,
       dismissedKeys: new Set([key]),
@@ -173,21 +207,23 @@ describe("attention dismissal plumbing (global collect)", () => {
     expect(dismissed.recent.some((entry) => entry.key === "bb:thr_fail")).toBe(true);
   });
 
-  it("reappears only when the underlying condition changes (new updatedAt)", async () => {
-    const { collector } = makeCollector({ rows: [row("thr_fail", { status: "error", updatedAt: 5_000 })] });
+  it("stays dismissed across updates and reports resolution only once the failure clears", async () => {
+    const rows = [row("thr_fail", { status: "error", updatedAt: 5_000 })];
+    const { collector } = makeCollector({ rows });
     const [item] = (await collector.globalDashboard({ fresh: true })).attention;
     expect(item).toBeDefined();
-    const dismissedKeys = new Set([`${item.executionKey}::${item.type}::${item.updatedAt}`]);
+    const dismissedKeys = new Set([`${item!.executionKey}::${item!.type}`]);
 
-    // Re-derive the SAME condition: still dismissed.
+    // The thread row updates (mark-read, rename) but is still failed: hidden.
+    rows[0] = row("thr_fail", { status: "error", updatedAt: 9_000 });
     const same = await collector.globalDashboard({ fresh: true, dismissedKeys });
     expect(same.attention).toEqual([]);
+    expect(collector.resolvedDismissals(dismissedKeys)).toEqual([]);
 
-    // The execution updated: the genuinely new condition reappears.
-    const updated = makeCollector({ rows: [row("thr_fail", { status: "error", updatedAt: 9_000 })] });
-    const reappeared = await updated.collector.globalDashboard({ fresh: true, dismissedKeys });
-    expect(reappeared.attention).toHaveLength(1);
-    expect(reappeared.attention[0]!.updatedAt).toBe(9_000);
-    expect(reappeared.dismissedCount).toBe(0);
+    // It re-ran successfully: the condition is resolved, so the dismissal is
+    // released and a future failure will surface again.
+    rows[0] = row("thr_fail", { status: "idle", updatedAt: 12_000 });
+    await collector.globalDashboard({ fresh: true, dismissedKeys });
+    expect(collector.resolvedDismissals(dismissedKeys)).toEqual(["bb:thr_fail::failed"]);
   });
 });

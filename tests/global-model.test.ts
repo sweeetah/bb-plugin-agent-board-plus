@@ -112,11 +112,22 @@ describe("global logical execution model", () => {
     const total = BOARD_LIMITS.globalRecentExecutions + 3;
     const newest = total - 1;
     const groups = Array.from({ length: total }, (_, index) =>
-      group({ key: `g${index}`, updatedAt: index, cards: [card({ key: `c${index}`, status: index === newest ? "failed" : "completed", attention: index === newest ? { type: "failed", message: "failed" } : null })] }),
+      group({ key: `g${index}`, updatedAt: index, cards: [card({ key: `c${index}`, status: index === newest ? "failed" : "completed", completedAt: index, attention: index === newest ? { type: "failed", message: "failed" } : null })] }),
     );
     const result = buildGlobalDashboard(groups, { now: 10_000 });
     expect(result.recent).toHaveLength(BOARD_LIMITS.globalRecentExecutions);
     expect(result.recent[0]!.card.status).toBe("failed");
+  });
+
+  it("orders Recent by finish time, so reading a thread does not reshuffle it", () => {
+    const older = group({ key: "bb:older", threadId: "thr_older", updatedAt: 2_000, cards: [card({ key: "older", threadId: "thr_older", completedAt: 1_000 })] });
+    const newer = group({ key: "bb:newer", threadId: "thr_newer", updatedAt: 2_100, cards: [card({ key: "newer", threadId: "thr_newer", completedAt: 2_000 })] });
+    const before = buildGlobalDashboard([older, newer], { now: 10_000 });
+    expect(before.recent.map((execution) => execution.key)).toEqual(["bb:newer", "bb:older"]);
+
+    // Marking the older thread read touches its row, but it finished no later.
+    const afterRead = buildGlobalDashboard([{ ...older, updatedAt: 9_000 }, newer], { now: 10_000 });
+    expect(afterRead.recent.map((execution) => execution.key)).toEqual(["bb:newer", "bb:older"]);
   });
 });
 
@@ -255,7 +266,7 @@ describe("attention dismissal (presentation-only)", () => {
   const failedGroup = group({ cards: [attention("failed", "Provisioning failed")] });
 
   it("filters a dismissed condition from Needs attention and reports the count", () => {
-    const key = "bb:thr_root::failed::1000";
+    const key = "bb:thr_root::failed";
     const result = buildGlobalDashboard([failedGroup], { now: 2_000, dismissedKeys: new Set([key]) });
     expect(result.attention).toEqual([]);
     expect(result.counts.attention).toBe(0);
@@ -266,7 +277,7 @@ describe("attention dismissal (presentation-only)", () => {
   it("keeps undismissed and differently-keyed items visible", () => {
     const result = buildGlobalDashboard([failedGroup], {
       now: 2_000,
-      dismissedKeys: new Set(["bb:thr_root::failed::9999", "bb:other::failed::1000"]),
+      dismissedKeys: new Set(["bb:thr_root::waiting", "bb:other::failed"]),
     });
     expect(result.attention).toHaveLength(1);
     expect(result.counts.attention).toBe(1);
@@ -274,7 +285,7 @@ describe("attention dismissal (presentation-only)", () => {
   });
 
   it("keeps a dismissed failure visible in Recent (hiding is attention-only)", () => {
-    const key = "bb:thr_root::failed::1000";
+    const key = "bb:thr_root::failed";
     const open = buildGlobalDashboard([failedGroup], { now: 2_000 });
     expect(open.recent.map((item) => item.key)).toContain("bb:thr_root");
 
@@ -283,21 +294,16 @@ describe("attention dismissal (presentation-only)", () => {
     expect(dismissed.recent).toEqual(open.recent); // recent is untouched by dismissal
   });
 
-  it("keys on the condition: an unchanged condition stays dismissed, a new one reappears", () => {
-    const dismissedKeys = new Set(["bb:thr_root::failed::1000"]);
-    // Unchanged condition re-derived later: same updatedAt → still dismissed.
-    const unchanged = buildGlobalDashboard([failedGroup], { now: 60_000, dismissedKeys });
-    expect(unchanged.attention).toEqual([]);
-
-    // The execution updated (new failure message bumps group updatedAt): the
-    // genuinely new condition reappears with the old key still in the store.
-    const changed = buildGlobalDashboard(
-      [group({ updatedAt: 5_000, cards: [attention("failed", "A different failure")] })],
+  it("keeps a dismissed condition hidden while the thread family keeps updating", () => {
+    const dismissedKeys = new Set(["bb:thr_root::failed"]);
+    // Regression: a sibling finishing / mark-read bumps the group's updatedAt,
+    // which used to resurrect the dismissed failure.
+    const churned = buildGlobalDashboard(
+      [group({ updatedAt: 5_000, cards: [attention("failed", "Provisioning failed")] })],
       { now: 60_000, dismissedKeys },
     );
-    expect(changed.attention).toHaveLength(1);
-    expect(changed.attention[0]!.updatedAt).toBe(5_000);
-    expect(changed.dismissedCount).toBe(0);
+    expect(churned.attention).toEqual([]);
+    expect(churned.dismissedCount).toBe(1);
   });
 
   it("dismisses one attention type without hiding another on the same execution", () => {
@@ -307,7 +313,7 @@ describe("attention dismissal (presentation-only)", () => {
     ] });
     const result = buildGlobalDashboard([both], {
       now: 2_000,
-      dismissedKeys: new Set(["bb:thr_root::failed::1000"]),
+      dismissedKeys: new Set(["bb:thr_root::failed"]),
     });
     expect(result.attention.map((item) => item.type)).toEqual(["waiting"]);
     expect(result.dismissedCount).toBe(1);
