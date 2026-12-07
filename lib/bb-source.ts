@@ -4,7 +4,7 @@
 // This module is deliberately free of SDK *runtime* imports (the type import
 // is erased at build time): everything here is a pure function over
 // DTO-shaped inputs, so the normalization rules are exhaustively unit-tested
-// without a host. lib/collect.ts is the only place that talks to bb.sdk.
+// without a host. lib/collect.ts owns observation calls; pause-control owns pause/resume.
 //
 // The contract the normalizer keeps:
 // - No model reasoning/thinking text ever enters a card (denylisted event
@@ -75,6 +75,8 @@ export interface ThreadRowLike {
   queuedMessageCount?: number;
   hasPendingInteraction?: boolean;
   runtime?: { displayStatus?: string | null };
+  /** Live background work counts (commands, agents, workflows, goals...). */
+  activity?: Record<string, number> | null;
   originKind?: string | null;
   originPluginId?: string | null;
 }
@@ -344,11 +346,17 @@ export function threadBoardStatus(
       return "failed";
     case "idle": {
       if ((row.queuedMessageCount ?? 0) > 0) return "queued";
+      // Turn ended but a background command/agent/workflow is still going.
+      if (hasBackgroundWork(row)) return "running";
       return "completed";
     }
     default:
       return "completed";
   }
+}
+
+function hasBackgroundWork(row: ThreadRowLike): boolean {
+  return Object.values(row.activity ?? {}).some((count) => count > 0);
 }
 
 function waitingOnText(facts: ThreadFacts): string | null {
@@ -791,6 +799,11 @@ function workflowCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
   return cards;
 }
 
+/** True for ids the BB host can navigate to (`thr_...`). */
+function isBbThreadId(id: string | null): id is string {
+  return id !== null && id.startsWith("thr_");
+}
+
 function delegationCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
   const cards: BoardCard[] = [];
   for (const row of workRows(facts.timeline.rows)) {
@@ -818,7 +831,9 @@ function delegationCards(facts: ThreadFacts, parentKey: string): BoardCard[] {
       subtitle: delegation.background ? "background delegation" : "delegation",
       status,
       column: columnForStatus(status, "delegation"),
-      threadId: delegation.childRef,
+      // Provider-native sub-agents (e.g. Codex UUIDs) are not BB threads;
+      // opening one would fail, so fall back to the delegating thread.
+      threadId: isBbThreadId(delegation.childRef) ? delegation.childRef : facts.row.id,
       providerId: null,
       providerLabel: null,
       model: null,

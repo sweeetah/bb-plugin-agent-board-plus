@@ -382,6 +382,25 @@ const boardActivityEntrySchema = z.object({
 /** Realtime channel the backend publishes board invalidations on. */
 export const BOARD_CHANGED_CHANNEL = "agent-board-changed";
 
+export const pauseStatusSchema = z.object({
+  paused: z.boolean(),
+  /** wrapping = agents asked to reach a safe point and write a resume note. */
+  phase: z.enum(["running", "wrapping", "pausing", "paused", "blocked", "resuming"]),
+  remaining: z.number().int().nonnegative(),
+  saved: z.number().int().nonnegative(),
+  readyToClose: z.boolean(),
+  issues: z.array(z.string()),
+  /** Agents that wrote a resume note for the current pause. */
+  checkpointed: z.number().int().nonnegative().optional(),
+  /** Epoch ms when stragglers get a hard stop; set only while wrapping. */
+  deadline: z.number().nullable().optional(),
+  /** Names each agent's note: <thread storage>/agent-board-resume/<pauseId>.md */
+  pauseId: z.string().nullable().optional(),
+});
+export type PauseStatus = z.infer<typeof pauseStatusSchema>;
+export const pauseModeSchema = z.enum(["graceful", "now"]);
+export type PauseMode = z.infer<typeof pauseModeSchema>;
+
 export const boardChangedPayloadSchema = z.object({
   /** Roots whose snapshots are stale; a missing/empty list means "refetch any". */
   roots: z.array(z.string()),
@@ -390,6 +409,10 @@ export const boardChangedPayloadSchema = z.object({
 });
 
 export const rpcContract = {
+  pause_status: { input: z.object({}), output: pauseStatusSchema },
+  /** graceful (default): checkpoint + resume note, hard stop after grace; now: stop immediately. */
+  pause_all: { input: z.object({ mode: pauseModeSchema.optional() }), output: pauseStatusSchema },
+  resume_all: { input: z.object({}), output: pauseStatusSchema },
   /**
    * Normalized board for one root thread and its publicly visible
    * descendants/workflows. `fresh: true` bypasses the short-lived

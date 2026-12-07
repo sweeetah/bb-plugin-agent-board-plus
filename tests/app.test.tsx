@@ -173,7 +173,7 @@ describe("slot registration", () => {
     expect(app.threadPanelActions).toHaveLength(1);
     expect(app.threadPanelActions[0]!.id).toBe("agent-board");
     expect(app.threadPanelActions[0]!.title).toBe("Agent Board");
-    expect(app.threadPanelActions[0]!.icon).toBe("ListTodo");
+    expect(app.threadPanelActions[0]!.icon).toBe("agent-board:grid");
   });
 });
 
@@ -249,11 +249,11 @@ describe("realtime invalidation", () => {
       rpc: { board_snapshot: () => snapshotFixture() },
     });
     await slot.findAllByText("Refactor the auth flow");
-    expect(slot.inspection.rpcCalls.length).toBe(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(1);
 
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: ["thr_root"] });
     await slot.findAllByText("Refactor the auth flow");
-    expect(slot.inspection.rpcCalls.length).toBe(2);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(2);
 
     slot.unmount();
   });
@@ -266,7 +266,7 @@ describe("realtime invalidation", () => {
 
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: ["thr_other"] });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(slot.inspection.rpcCalls.length).toBe(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(1);
 
     slot.unmount();
   });
@@ -276,7 +276,7 @@ describe("realtime invalidation", () => {
     await slot.findAllByText("Refactor the auth flow");
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(slot.inspection.rpcCalls.length).toBe(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(1);
     slot.unmount();
   });
 
@@ -287,7 +287,7 @@ describe("realtime invalidation", () => {
     await slot.findAllByText("Refactor the auth flow");
 
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { nonsense: true });
-    expect(slot.inspection.rpcCalls.length).toBe(2);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(2);
 
     slot.unmount();
   });
@@ -298,11 +298,11 @@ describe("realtime invalidation", () => {
       realtimeConnectionState: "connected",
     });
     await slot.findAllByText("Refactor the auth flow");
-    expect(slot.inspection.rpcCalls.length).toBe(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(1);
 
     await slot.behavior.setRealtimeConnectionState("reconnecting");
     await slot.behavior.setRealtimeConnectionState("connected");
-    expect(slot.inspection.rpcCalls.length).toBe(2);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "board_snapshot").length).toBe(2);
 
     slot.unmount();
   });

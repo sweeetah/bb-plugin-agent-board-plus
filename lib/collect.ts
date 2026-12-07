@@ -1,6 +1,6 @@
 // bb-plugin-agent-board — bounded bb.sdk fan-out and snapshot assembly.
 //
-// This is the ONLY module that performs SDK calls. Everything is derived
+// This module performs observation SDK calls (pause-control owns mutations). Everything is derived
 // state: responses are cached ephemerally (short TTLs, request coalescing)
 // purely as performance data — nothing here is authoritative, and a plugin
 // reload starts from scratch with BB as the source of truth.
@@ -112,6 +112,26 @@ export class BoardCollector {
   }
 
   // -- cache helpers -------------------------------------------------------
+
+  /** Fresh background checks, independent of truncated historical UI windows. */
+  async pauseBlockers(): Promise<string[]> {
+    const { plugins } = await this.sdk.plugins.list();
+    const enabled = new Set(plugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id));
+    const checks: Array<Promise<string[]>> = [];
+    if (enabled.has("redteam")) checks.push((async () => {
+      const snapshot = await this.redteam.collectGlobal({ fresh: true });
+      if (!snapshot.available || snapshot.partial) return ["Redteam shutdown readiness could not be fully verified."];
+      return snapshot.active ? ["Redteam work is still active; pause it in its own controls."] : [];
+    })());
+    if (enabled.has("ollama-fleet")) checks.push((async () => {
+      const snapshot = await this.fleet.verifySnapshot();
+      const issues = snapshot.jobs.filter(fleetActive).map((job) => `${job.label || job.jobId}: pause this Fleet job in its own controls.`);
+      if (snapshot.truncated) issues.push("Fleet shutdown readiness could not be fully verified.");
+      return issues;
+    })());
+    const results = await Promise.allSettled(checks);
+    return results.flatMap((result) => result.status === "fulfilled" ? result.value : [`Cannot verify background source: ${String(result.reason)}`]);
+  }
 
   private async cached<V>(
     store: Map<string, CacheEntry<V>>,

@@ -28,6 +28,7 @@ const ALLOW = [
   /^class-variance-authority$/u,
   /^@hugeicons\/(?:react|core-free-icons)$/u,
   /^vitest\/config$/u,
+  /^@testing-library\/react$/u, // Test-only DOM assertions; declared devDependency.
 ] as const;
 
 describe("public SDK only", () => {

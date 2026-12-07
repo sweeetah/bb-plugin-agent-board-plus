@@ -197,6 +197,12 @@ describe("status normalization", () => {
     expect(threadBoardStatus(row, [])).toBe("queued");
   });
 
+  it("keeps an idle thread with live background work running", () => {
+    const row = threadRow({ status: "idle", activity: { activeBackgroundCommandCount: 1, activeGoalCount: 0 } });
+    expect(threadBoardStatus(row, [])).toBe("running");
+    expect(threadBoardStatus(threadRow({ status: "idle", activity: { activeBackgroundCommandCount: 0 } }), [])).toBe("completed");
+  });
+
   it("detects waiting states from displayStatus and interactions", () => {
     expect(
       threadBoardStatus(threadRow({ runtime: { displayStatus: "waiting-for-host" } }), []),
@@ -479,6 +485,22 @@ describe("delegation normalization", () => {
     expect(delegations[0]!.threadId).toBe("thr_gone");
     expect(delegations[1]!.status).toBe("interrupted");
     expect(delegations[1]!.column).toBe("output");
+    expect(delegations[1]!.threadId).toBe(facts().row.id);
+  });
+
+  it("opens the delegating thread for provider-native sub-agent ids", () => {
+    const rows = [
+      workRow("delegation", {
+        childRef: "01a11bde-5cc5-76e2-803c-ba001ef3e780",
+        description: "/root/mission_control",
+        background: true,
+        output: null,
+        status: "interrupted",
+      }),
+    ];
+    const f = facts({ timeline: timeline({ rows }), childThreadIds: [] });
+    const [delegation] = normalizeThread(f, ctx, null).filter((card) => card.kind === "delegation");
+    expect(delegation!.threadId).toBe(f.row.id);
   });
 });
 

@@ -321,6 +321,10 @@ export class FleetSource {
   isActive() {
     return this.cache?.snapshot.jobs.some(fleetActive) ?? false;
   }
+  /** Shutdown checks must propagate failures rather than use an empty fallback. */
+  async verifySnapshot(): Promise<FleetSnapshot> {
+    return fleetWireSchema.parse(await this.request());
+  }
   async collect(fresh = false): Promise<FleetSnapshot> {
     if (this.inflight) return this.inflight;
     const age = this.cache ? this.now() - this.cache.at : Infinity;

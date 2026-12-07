@@ -140,6 +140,21 @@ export function useGlobalDashboard() {
     [rpc, refetch],
   );
 
+  /** Confirm every listed completion at once; one refetch after all marks land. */
+  const markAllAttended = useCallback(
+    (threadIds: readonly string[]) => {
+      if (threadIds.length === 0) return;
+      const attendedAt = Date.now();
+      setAttendedNow((current) => {
+        const next = new Map(current);
+        for (const threadId of threadIds) next.set(threadId, attendedAt);
+        return next;
+      });
+      void Promise.allSettled(threadIds.map((threadId) => rpc.call("mark_attended", { threadId }))).then(() => refetch());
+    },
+    [rpc, refetch],
+  );
+
   /** Presentation-only: forget every stored attention dismissal. */
   const clearDismissedAttentions = useCallback(async () => {
     try {
@@ -219,6 +234,7 @@ export function useGlobalDashboard() {
     dismissAttention,
     clearDismissedAttentions,
     markAttended,
+    markAllAttended,
     connectionState,
   };
 }

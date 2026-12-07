@@ -27,6 +27,16 @@ focus and the global dashboard offer other views of the same bounded state.
 - **Multi-Agent Kanban:** live state for concurrent agents and workers.
 - **Needs Attention:** structured waiting/failure states and persistent dismissal.
 - **Execution Timeline:** bounded operational events, loaded when opened.
+- **Pause all / Resume all:** global header control for native BB agents, including
+  hidden workers. Pause is graceful: each running agent is steered to finish its
+  current step safely and write a resume note to
+  `<thread storage>/agent-board-resume/<pauseId>.md`, then end its turn. Agents
+  still running after 3 minutes (or after **Stop now**) get a native hard stop.
+  Resume all tells each agent to read its note and continue from the listed next
+  steps. New dispatches wait while paused; the resume list persists
+  across app restarts. The control shows interruption progress and only reports
+  ready to close after fresh status and background-work checks pass. Independent
+  Fleet/Redteam work must be paused in its own controls; blockers remain visible.
 - Native BB threads, workflows, delegations, models and tools.
 - Optional Ollama Fleet and Redteam observation.
 - Mobile layouts, keyboard controls, and reduced-motion support.

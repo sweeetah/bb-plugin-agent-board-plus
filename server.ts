@@ -3,8 +3,8 @@
 // The default export is a factory that receives the plugin API. The board is
 // derived observability: on each board_snapshot request it fans out to
 // bb.sdk (bounded), normalizes what BB reports into BoardCards, and returns
-// a snapshot. BB is the only source of truth; the plugin keeps no durable
-// state and only small ephemeral caches.
+// a snapshot. BB is the source of execution truth; the board also persists
+// attention dismissals and the explicit global pause/resume list.
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { rpcContract } from "./contract/rpc";
 import { BoardCollector } from "./lib/collect";
@@ -12,6 +12,7 @@ import { attachWatcher, BoardWatcher } from "./lib/watch";
 import { FleetActivePoller } from "./lib/fleet-poll";
 import { RedteamActivePoller } from "./lib/redteam-poll";
 import { DismissalStore, attentionDismissalKey } from "./lib/dismissals";
+import { PauseControl } from "./lib/pause-control";
 
 export { BOARD_CHANGED_CHANNEL } from "./contract/rpc";
 
@@ -19,6 +20,8 @@ export default async function plugin(bb: BbPluginApi) {
   bb.log.info("loaded");
 
   const collector = new BoardCollector(bb);
+  const pauseControl = new PauseControl(bb, () => collector.pauseBlockers());
+  await pauseControl.init();
   // Presentation-only attention dismissals (one bounded kv row in bb.db,
   // surviving plugin reloads; never mutates any underlying source state).
   const dismissals = new DismissalStore(bb.storage.kv);
@@ -61,6 +64,9 @@ export default async function plugin(bb: BbPluginApi) {
   // BB threads/workflows/plans/delegations plus optional adapter cards share
   // one source-discriminated normalized contract.
   bb.rpc.register(rpcContract, {
+    pause_status: () => pauseControl.status(),
+    pause_all: ({ mode }) => pauseControl.pause(mode),
+    resume_all: () => pauseControl.resume(),
     board_snapshot: async ({ threadId, fresh }) => {
       const snapshot = await collector.snapshot(threadId, { fresh });
       // Feed the watcher the observed tree so change signals can be
@@ -171,6 +177,7 @@ export default async function plugin(bb: BbPluginApi) {
   // Cleanup on reload/disable/shutdown; hooks run LIFO. The sanctioned place
   // to clear timers and close connections.
   bb.onDispose(() => {
+    pauseControl.dispose();
     unsubscribe();
     redteamPoller.dispose();
     fleetPoller.dispose();

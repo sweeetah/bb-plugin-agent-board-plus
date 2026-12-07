@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBbNavigate, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import type { AttentionItem, GlobalExecution } from "@/contract/rpc";
 import { useGlobalDashboard } from "@/hooks/useGlobalDashboard";
+import { PauseAllControl } from "@/components/board/pause-all-control";
 import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
 import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
@@ -401,7 +402,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, 
  * flat list are worth sequencing, which depends on the viewport.
  */
 export function GlobalDashboard() {
-  const { snapshot, loading, refreshing, error, refetch, dismissAttention, clearDismissedAttentions, markAttended, connectionState } = useGlobalDashboard();
+  const { snapshot, loading, refreshing, error, refetch, dismissAttention, clearDismissedAttentions, markAttended, markAllAttended, connectionState } = useGlobalDashboard();
   const reducedMotion = usePrefersReducedMotion();
   const compact = useIsCompactViewport();
   const sidebarThreads = experimental_useSidebarThreads();
@@ -420,6 +421,11 @@ export function GlobalDashboard() {
     }
     return map;
   }, [sidebarThreads.projects]);
+  // Same rows that show a per-row Confirm button.
+  const unconfirmedThreadIds = useMemo(
+    () => (snapshot?.recent ?? []).flatMap((execution) => (execution.card.unattended && execution.card.threadId !== null ? [execution.card.threadId] : [])),
+    [snapshot],
+  );
   const enterDelay = (index: number) => (reducedMotion ? 0 : listEnterDelayMs(index, compact));
   // The departure beat lives on the board rather than on a card, because the
   // beat is the board's: the chosen card claims, everything else recedes.
@@ -454,12 +460,13 @@ export function GlobalDashboard() {
         <header className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className={cn("flex min-w-0 flex-wrap items-center gap-2", !reducedMotion && "ab-boot-chassis")}>
-              <Icon name="ListTodo" className="size-5 text-primary" aria-hidden="true" />
+              <Icon name="GridView" className="size-5 text-primary" aria-hidden="true" />
               <h1 className="text-lg font-semibold">Agent Board</h1>
               {snapshot !== null && snapshot.counts.active > 0 ? <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-primary"><span className={cn("size-1.5 rounded-full bg-primary", !reducedMotion && "ab-live-dot")} aria-hidden="true" />{snapshot.counts.active} live</span> : null}
             </div>
             <p className={cn("mt-1 text-xs text-muted-foreground", !reducedMotion && "ab-boot-trace")}>Global operations across BB and available observability sources.</p>
           </div>
+          <PauseAllControl />
         </header>
 
         {snapshot !== null ? (
@@ -530,7 +537,11 @@ export function GlobalDashboard() {
           </section>
 
           <section aria-labelledby="recent-heading" className="min-w-0 max-w-full">
-            <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span></div>
+            <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="recent-heading" className="text-xs font-semibold uppercase tracking-wider">Recently completed</h2><span className="text-[10px] text-muted-foreground">{snapshot.recent.length}</span>
+              {unconfirmedThreadIds.length > 0 ? (
+                <Button variant="ghost" size="sm" className="ml-auto h-6 px-2 text-[10px]" onClick={() => markAllAttended(unconfirmedThreadIds)}>Confirm all ({unconfirmedThreadIds.length})</Button>
+              ) : null}
+            </div>
             {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
           </section>
 

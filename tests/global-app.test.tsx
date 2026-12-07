@@ -66,7 +66,7 @@ function mountGlobal(options: Parameters<typeof renderSlot>[2] = {}): RenderedSl
 describe("global page registration", () => {
   it("registers the stable nav panel while retaining the thread action", () => {
     expect(app.navPanels).toHaveLength(1);
-    expect(app.navPanels[0]).toMatchObject({ id: "agent-board-global", title: "Agent Board", icon: "ListTodo", path: "operations" });
+    expect(app.navPanels[0]).toMatchObject({ id: "agent-board-global", title: "Agent Board", icon: "agent-board:grid", path: "operations" });
     expect(app.threadPanelActions).toHaveLength(1);
   });
 });
@@ -319,11 +319,11 @@ describe("global refresh behavior", () => {
   it("refetches on a global invalidation but ignores a scoped-only signal", async () => {
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot() } });
     await slot.findByText("Auth refactor");
-    expect(slot.inspection.rpcCalls).toHaveLength(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(1);
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: ["thr_other"] });
-    expect(slot.inspection.rpcCalls).toHaveLength(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(1);
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
-    expect(slot.inspection.rpcCalls).toHaveLength(2);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(2);
     slot.unmount();
   });
 
@@ -331,13 +331,13 @@ describe("global refresh behavior", () => {
     vi.useFakeTimers();
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot() } });
     await vi.runOnlyPendingTimersAsync();
-    const initial = slot.inspection.rpcCalls.length;
+    const initial = slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard").length;
     await vi.advanceTimersByTimeAsync(GLOBAL_DISCOVERY_INTERVAL_MS);
-    expect(slot.inspection.rpcCalls.length).toBeGreaterThan(initial);
-    const beforeUnmount = slot.inspection.rpcCalls.length;
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard").length).toBeGreaterThan(initial);
+    const beforeUnmount = slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard").length;
     slot.unmount();
     await vi.advanceTimersByTimeAsync(GLOBAL_DISCOVERY_INTERVAL_MS * 2);
-    expect(slot.inspection.rpcCalls).toHaveLength(beforeUnmount);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(beforeUnmount);
   });
 });
 
@@ -358,7 +358,7 @@ describe("terminal-state self-correction in the hook", () => {
       },
     });
     // The first fetch is in flight; a terminal signal arrives mid-flight.
-    expect(slot.inspection.rpcCalls).toHaveLength(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(1);
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
@@ -369,13 +369,13 @@ describe("terminal-state self-correction in the hook", () => {
     // The in-flight fetch settled, then exactly ONE trailing refetch ran —
     // the signal burst collapsed into a single retry, not a storm.
     expect(calls).toBe(2);
-    expect(slot.inspection.rpcCalls).toHaveLength(2);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(2);
 
     // Signals after settle go back to the normal immediate path.
     await slot.behavior.emitRealtime(BOARD_CHANGED_CHANNEL, { roots: [], global: true });
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(calls).toBe(3);
-    expect(slot.inspection.rpcCalls).toHaveLength(3); // no retry loop
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(3); // no retry loop
     slot.unmount();
   });
 });
@@ -428,7 +428,7 @@ describe("lazy shared execution timeline", () => {
     }));
     const slot = mountGlobal({ rpc: { global_dashboard: () => snapshot(), execution_timeline: rpcTimeline } });
     await slot.findByText("Auth refactor");
-    expect(slot.inspection.rpcCalls).toHaveLength(1);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "global_dashboard")).toHaveLength(1);
     expect(rpcTimeline).not.toHaveBeenCalled();
 
     const trigger = slot.getByRole("button", { name: "Open timeline for Auth refactor" });

@@ -20,6 +20,7 @@ import { formatElapsed } from "@/lib/board-model";
 import { buildFocusModel } from "@/lib/focus-model";
 import { useBoard } from "@/hooks/useBoard";
 import { KanbanBoard } from "@/components/board/kanban-board";
+import { PauseAllControl } from "@/components/board/pause-all-control";
 import { SingleAgentFocus } from "@/components/board/single-agent-focus";
 import { StatusChip } from "@/components/board/status-chip";
 import { Button } from "@/components/ui/button";
@@ -131,6 +132,7 @@ export function Board({ rootThreadId }: { rootThreadId: string }) {
       <header
         className={cn("border-b border-border px-4 py-3", !reducedMotion && "ab-boot-datum")}
       >
+        <div className="mb-3 flex justify-end"><PauseAllControl /></div>
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className={cn("flex items-center gap-2", !reducedMotion && "ab-boot-chassis")}>
