@@ -38,9 +38,9 @@ function makeCollector(options: {
   const rows = options.rows ?? [row("thr_root", { status: "active", title: "Root work" })];
   const sdk = {
     threads: {
-      list: vi.fn(async ({ limit }: { limit?: number } = {}) => {
+      list: vi.fn(async ({ limit, offset = 0 }: { limit?: number; offset?: number } = {}) => {
         if (options.listError) throw options.listError;
-        return limit === undefined ? rows : rows.slice(0, limit);
+        return limit === undefined ? rows.slice(offset) : rows.slice(offset, offset + limit);
       }),
       timeline: vi.fn(async ({ threadId }: { threadId: string }) => timeline({ rows: threadId.includes("active") || threadId === "thr_child" ? [activeWork()] : [] })),
       defaultExecutionOptions: vi.fn(async ({ threadId }: { threadId: string }) => threadId === "thr_nomodel" ? null : { model: "qwen3:8b" }),
@@ -66,7 +66,7 @@ describe("global BB collection", () => {
     ];
     const { collector, sdk } = makeCollector({ rows });
     const result = await collector.globalDashboard();
-    expect(sdk.threads.list).toHaveBeenCalledWith({ archived: false, includeHidden: true, limit: BOARD_LIMITS.globalThreadScanRows });
+    expect(sdk.threads.list).toHaveBeenCalledWith({ archived: false, includeHidden: true, limit: BOARD_LIMITS.globalThreadScanPage, offset: 0 });
     expect(sdk.threads.list).toHaveBeenCalledTimes(1);
     expect(sdk.threads.timeline).toHaveBeenCalledTimes(1);
     expect(result.active).toHaveLength(1);
@@ -84,6 +84,22 @@ describe("global BB collection", () => {
     const { collector } = makeCollector({ rows: [...other, personal] });
     const result = await collector.globalDashboard();
     expect(result.recent[0]!.card.threadId).toBe("thr_personal");
+  });
+
+  it("pages past the first list page so late-listed projects' running threads appear", async () => {
+    // Real installs exceed one page; BB lists Personal last, so its running
+    // threads used to sit beyond the single capped read and vanish.
+    const other = Array.from({ length: BOARD_LIMITS.globalThreadScanPage * 2 + 3 }, (_, index) =>
+      row(`thr_other_${index}`, { projectId: "proj_a", updatedAt: 100 + index }));
+    const live = [
+      row("thr_personal_a", { projectId: "proj_personal", status: "active", title: "Personal A", updatedAt: 9_000 }),
+      row("thr_personal_b", { projectId: "proj_personal", status: "active", title: "Personal B", updatedAt: 9_100 }),
+    ];
+    const { collector, sdk } = makeCollector({ rows: [...other, ...live] });
+    const result = await collector.globalDashboard();
+    expect(sdk.threads.list).toHaveBeenCalledTimes(3);
+    expect(sdk.threads.list).toHaveBeenLastCalledWith(expect.objectContaining({ offset: BOARD_LIMITS.globalThreadScanPage * 2 }));
+    expect(result.active.map((e) => e.card.title).sort()).toEqual(["Personal A", "Personal B"]);
   });
 
   it("keeps old live threads in the window alongside the most recent rows", () => {

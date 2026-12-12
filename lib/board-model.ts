@@ -41,11 +41,14 @@ export const BOARD_LIMITS = {
   /** Max recent-activity entries kept per execution feed. */
   feedEntriesPerExecution: 6,
   /**
-   * Global dashboard: one bounded cross-project thread query. BB orders an
+   * Global dashboard: a paged cross-project thread scan. BB orders an
    * unfiltered list by project (then creation), not recency, so the scan is
    * wide and the recency window is cut locally after sorting by updatedAt.
    */
-  globalThreadScanRows: 1_000,
+  /** Page size for the global threads.list scan (paged until exhausted). */
+  globalThreadScanPage: 500,
+  /** Hard ceiling on rows the global scan reads across all pages. */
+  globalThreadScanRows: 20_000,
   globalThreadRows: 64,
   /** Logical execution groups shown/enriched at once. */
   globalActiveExecutions: 8,

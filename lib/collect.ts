@@ -513,12 +513,21 @@ export class BoardCollector {
   }
 
   private async collectGlobalBb(): Promise<GlobalSourceResult> {
-    const listed = await this.sdk.threads.list({
-      archived: false,
-      includeHidden: true,
-      limit: BOARD_LIMITS.globalThreadScanRows,
-    });
-    const scanned = listed as ThreadRowLike[];
+    // BB orders an unfiltered list by project, so a single capped page drops
+    // whole projects (Personal sorts last) once the install has many threads.
+    // Page until exhausted; the hard ceiling only guards a runaway list.
+    const scanned: ThreadRowLike[] = [];
+    const pageSize = BOARD_LIMITS.globalThreadScanPage;
+    while (scanned.length < BOARD_LIMITS.globalThreadScanRows) {
+      const page = (await this.sdk.threads.list({
+        archived: false,
+        includeHidden: true,
+        limit: pageSize,
+        offset: scanned.length,
+      })) as ThreadRowLike[];
+      scanned.push(...page);
+      if (page.length < pageSize) break;
+    }
     const rows = globalRecencyWindow(scanned);
     const grouped = groupGlobalThreadRows(rows);
     const ranked = [...grouped].sort((a, b) => b.updatedAt - a.updatedAt);
