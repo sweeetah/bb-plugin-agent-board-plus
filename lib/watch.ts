@@ -224,6 +224,20 @@ export class BoardWatcher {
     this.prune(this.globalTouchedAt);
   }
 
+  /**
+   * The sidebar counter is an always-on global viewer: keep publishing global
+   * changes for the plugin's lifetime instead of letting the 90 s lease lapse
+   * (it only fetches when told something changed, so it could never renew it).
+   * Cost: one debounced realtime publish per real change; nothing is computed
+   * until someone fetches.
+   */
+  pinGlobal(): void {
+    if (this.disposed) return;
+    this.globalPinned = true;
+    this.globalTouchedAt = this.clock();
+  }
+  private globalPinned = false;
+
   private prune(now: number): void {
     for (const [id, root] of this.watched) {
       if (now - root.lastTouchedAt > this.watchedTtlMs) this.watched.delete(id);
@@ -231,7 +245,7 @@ export class BoardWatcher {
     for (const [id, at] of this.lookupAt) {
       if (now - at > this.watchedTtlMs) this.lookupAt.delete(id);
     }
-    if (this.globalTouchedAt !== null && now - this.globalTouchedAt > this.watchedTtlMs) {
+    if (!this.globalPinned && this.globalTouchedAt !== null && now - this.globalTouchedAt > this.watchedTtlMs) {
       this.globalTouchedAt = null;
     }
   }
@@ -336,7 +350,7 @@ export class BoardWatcher {
   private markGlobalDirty(): void {
     const now = this.clock();
     this.prune(now);
-    if (this.globalTouchedAt === null) return;
+    if (this.globalTouchedAt === null && !this.globalPinned) return;
     this.dirtyGlobal = true;
     this.ensureTimer();
   }

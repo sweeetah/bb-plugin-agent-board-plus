@@ -437,7 +437,8 @@ export const rpcContract = {
   },
   /** Bounded cross-project operational overview for the global nav page. */
   global_dashboard: {
-    input: z.object({ fresh: z.boolean().optional() }),
+    /** sidebar: the always-on sidebar counter asks; keeps global changes flowing. */
+    input: z.object({ fresh: z.boolean().optional(), sidebar: z.boolean().optional() }),
     output: globalDashboardSnapshotSchema,
   },
   /**

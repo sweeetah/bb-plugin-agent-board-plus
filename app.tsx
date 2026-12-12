@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { PluginNavPanelProps, PluginThreadPanelProps } from "@get-bb/plugin-sdk";
 import { Board } from "@/components/board/board";
 import { GlobalDashboard } from "@/components/global/global-dashboard";
+import { BoardCountsBeacon } from "@/hooks/useBoardCountsBeacon";
 import "./app.css";
 
 /**
@@ -52,6 +53,8 @@ export default definePluginApp((app) => {
     path: "operations",
     component: GlobalDashboardPage,
   });
+  // Announces the Active / Waiting / Completed numbers for the sidebar icon's circles.
+  app.slots.experimental_appOverlay({ id: "sidebar-counts", component: BoardCountsBeacon });
   app.slots.threadPanelAction({
     id: "agent-board",
     title: "Agent Board",

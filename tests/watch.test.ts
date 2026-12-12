@@ -391,6 +391,16 @@ describe("global dashboard invalidation", () => {
     expect(recorded.publishes).toEqual([]);
   });
 
+  it("keeps the sidebar counter informed forever once it pinned global (no lease lapse)", async () => {
+    let now = 0;
+    const { watcher, recorded } = makeWatcher({ now: () => now, watchedTtlMs: 100 });
+    watcher.pinGlobal();
+    now = 10_000; // long quiet period, nobody fetched
+    await watcher.handleChanged(changed("thr_new", { changes: ["status-changed"] }));
+    watcher.flush();
+    expect(recorded.publishes).toEqual([{ roots: [], global: true }]);
+  });
+
   it("expires the global watch lease", async () => {
     let now = 0;
     const { watcher, recorded } = makeWatcher({ now: () => now, watchedTtlMs: 100 });

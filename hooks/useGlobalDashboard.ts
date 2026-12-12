@@ -2,6 +2,7 @@
 // one slow bounded discovery check catches unrelated optional-plugin work.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtime, useRealtimeConnectionState, useRpc } from "@get-bb/plugin-sdk/app";
+import { announceIfChanged, currentlyAnnounced, detailFromSnapshot } from "./useBoardCountsBeacon";
 import {
   BOARD_CHANGED_CHANNEL,
   boardChangedPayloadSchema,
@@ -52,6 +53,9 @@ export function useGlobalDashboard() {
         if (id !== requestId.current) return;
         snapshotRef.current = result;
         setSnapshot(result);
+        // Same numbers as the tiles: keep the sidebar circles in step right
+        // away (e.g. "Confirm all" changes them without a board-changed event).
+        announceIfChanged(detailFromSnapshot(result));
         setError(null);
       },
       (cause: unknown) => {
@@ -121,9 +125,30 @@ export function useGlobalDashboard() {
   // being reopened, and that genuinely is unattended again. Keying by id alone
   // would mask the new completion forever.
   const [attendedNow, setAttendedNow] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // Sidebar circle follows a confirm the instant it is clicked; the refetch
+  // after the save then settles the real number.
+  const announceConfirmed = useCallback((threadIds: readonly string[]) => {
+    const snap = snapshotRef.current;
+    const shown = currentlyAnnounced() ?? (snap ? detailFromSnapshot(snap) : null);
+    if (!snap || !shown) return;
+    const ids = new Set(threadIds);
+    const confirmed = new Set(
+      snap.recent.flatMap((execution) =>
+        execution.card.unattended && execution.card.threadId !== null && ids.has(execution.card.threadId) ? [execution.card.threadId] : [],
+      ),
+    ).size;
+    if (confirmed > 0)
+      announceIfChanged({
+        ...shown,
+        completed: Math.max(0, shown.completed - confirmed),
+        items: { ...shown.items, completed: shown.items.completed.filter((i) => !ids.has(i.threadId)) },
+      });
+  }, []);
+
   const markAttended = useCallback(
     (threadId: string | null) => {
       if (threadId === null) return;
+      announceConfirmed([threadId]);
       const attendedAt = Date.now();
       setAttendedNow((current) => {
         const next = new Map(current);
@@ -137,13 +162,14 @@ export function useGlobalDashboard() {
         () => undefined,
       );
     },
-    [rpc, refetch],
+    [rpc, refetch, announceConfirmed],
   );
 
   /** Confirm every listed completion at once; one refetch after all marks land. */
   const markAllAttended = useCallback(
     (threadIds: readonly string[]) => {
       if (threadIds.length === 0) return;
+      announceConfirmed(threadIds);
       const attendedAt = Date.now();
       setAttendedNow((current) => {
         const next = new Map(current);
@@ -152,7 +178,7 @@ export function useGlobalDashboard() {
       });
       void Promise.allSettled(threadIds.map((threadId) => rpc.call("mark_attended", { threadId }))).then(() => refetch());
     },
-    [rpc, refetch],
+    [rpc, refetch, announceConfirmed],
   );
 
   /** Presentation-only: forget every stored attention dismissal. */

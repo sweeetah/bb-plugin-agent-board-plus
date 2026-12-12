@@ -90,7 +90,8 @@ export default async function plugin(bb: BbPluginApi) {
       fleetPoller.observe(collector.isFleetActive());
       return result;
     },
-    global_dashboard: async ({ fresh }) => {
+    global_dashboard: async ({ fresh, sidebar }) => {
+      if (sidebar === true) watcher.pinGlobal();
       const dismissedKeys = await dismissals.keys();
       const snapshot = await collector.globalDashboard({ fresh, dismissedKeys });
       // Forget dismissals only once their condition is seen resolved, so the
