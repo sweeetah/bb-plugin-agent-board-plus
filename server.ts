@@ -8,6 +8,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { rpcContract } from "./contract/rpc";
 import { BoardCollector } from "./lib/collect";
+import { BOARD_LIMITS } from "./lib/board-model";
 import { attachWatcher, BoardWatcher } from "./lib/watch";
 import { FleetActivePoller } from "./lib/fleet-poll";
 import { RedteamActivePoller } from "./lib/redteam-poll";
@@ -20,6 +21,8 @@ export default async function plugin(bb: BbPluginApi) {
   bb.log.info("loaded");
 
   const collector = new BoardCollector(bb);
+  // The watcher below reports every relevant change with its project.
+  collector.enableIncrementalThreadScan();
   const pauseControl = new PauseControl(bb, () => collector.pauseBlockers());
   await pauseControl.init();
   // Presentation-only attention dismissals (one bounded kv row in bb.db,
@@ -27,9 +30,15 @@ export default async function plugin(bb: BbPluginApi) {
   const dismissals = new DismissalStore(bb.storage.kv);
   const watcher = new BoardWatcher({
     publish: (payload) => {
-      collector.invalidate();
+      // The watcher reports each change's project (onThreadChange), so the
+      // cached thread list is patched per project instead of re-read.
+      collector.invalidate(true, true);
       bb.realtime.publish(BoardWatcher.channel, payload);
     },
+    onThreadChange: (projectId) => collector.noteThreadChange(projectId),
+    // Many tasks running: routine progress coalesces over a few seconds.
+    isBusy: () => collector.liveExecutionCount() >= BOARD_LIMITS.busyExecutionThreshold,
+    busyDebounceMs: BOARD_LIMITS.busyDebounceMs,
     getParent: async (threadId) => {
       try {
         const thread = await bb.sdk.threads.get({ threadId });

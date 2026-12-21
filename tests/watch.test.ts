@@ -411,3 +411,56 @@ describe("global dashboard invalidation", () => {
     expect(recorded.publishes).toEqual([]);
   });
 });
+
+describe("busy-aware coalescing", () => {
+  function busyWatcher(busy: boolean) {
+    const publishes: Array<{ roots: string[]; global?: boolean }> = [];
+    const projects: Array<string | null> = [];
+    const watcher = new BoardWatcher({
+      publish: (payload) => publishes.push(payload),
+      getParent: async () => null,
+      debounceMs: 400,
+      busyDebounceMs: 4_000,
+      isBusy: () => busy,
+      onThreadChange: (projectId) => projects.push(projectId),
+    });
+    watcher.touch("thr_root", ["thr_root"], "proj_a");
+    return { watcher, publishes, projects };
+  }
+  const progress = changed("thr_root", { changes: ["events-appended"], metadata: { projectId: "proj_a", eventTypes: ["item/started"] } });
+
+  it("routine progress waits the long window while busy", async () => {
+    const { watcher, publishes } = busyWatcher(true);
+    await watcher.handleChanged(progress);
+    vi.advanceTimersByTime(400);
+    expect(publishes).toEqual([]);
+    vi.advanceTimersByTime(3_600);
+    expect(publishes).toEqual([{ roots: ["thr_root"] }]);
+  });
+
+  it("routine progress stays snappy when not busy", async () => {
+    const { watcher, publishes } = busyWatcher(false);
+    await watcher.handleChanged(progress);
+    vi.advanceTimersByTime(400);
+    expect(publishes).toEqual([{ roots: ["thr_root"] }]);
+  });
+
+  it("an urgent change cuts a long busy wait short", async () => {
+    const { watcher, publishes } = busyWatcher(true);
+    await watcher.handleChanged(progress);
+    vi.advanceTimersByTime(1_000);
+    await watcher.handleChanged(changed("thr_root", { changes: ["status-changed"], metadata: { projectId: "proj_a", statusChange: { status: "idle" } } }));
+    vi.advanceTimersByTime(400);
+    expect(publishes).toEqual([{ roots: ["thr_root"] }]);
+  });
+
+  it("reports each change's project, including read-state-only changes", async () => {
+    const { watcher, publishes, projects } = busyWatcher(false);
+    await watcher.handleChanged(progress);
+    await watcher.handleChanged(changed("thr_x", { changes: ["read-state-changed"], metadata: { projectId: "proj_b" } }));
+    await watcher.handleChanged(changed(undefined, { changes: ["status-changed"] }));
+    expect(projects).toEqual(["proj_a", "proj_b", null]);
+    vi.advanceTimersByTime(400);
+    expect(publishes).toHaveLength(1);
+  });
+});

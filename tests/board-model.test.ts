@@ -5,6 +5,7 @@ import {
   cardElapsedMs,
   columnForStatus,
   countCards,
+  formatAgo,
   formatElapsed,
   isActivityEventType,
   isReasoningEventType,
@@ -101,6 +102,17 @@ describe("previewText", () => {
     expect(out!.length).toBeLessThanOrEqual(240);
     expect(out!.endsWith("…")).toBe(true);
     expect(BOARD_LIMITS.outputPreviewChars).toBe(240);
+  });
+});
+
+describe("formatAgo", () => {
+  it("is minute-grained and calm for finished work", () => {
+    expect(formatAgo(0)).toBe("just now");
+    expect(formatAgo(59_999)).toBe("just now");
+    expect(formatAgo(60_000)).toBe("1m ago");
+    expect(formatAgo(59 * 60_000)).toBe("59m ago");
+    expect(formatAgo(3 * 3_600_000)).toBe("3h ago");
+    expect(formatAgo(3 * 86_400_000)).toBe("3d ago");
   });
 });
 

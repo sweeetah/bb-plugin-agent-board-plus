@@ -163,6 +163,33 @@ export interface WatcherDeps {
    * a newer terminal flush, cleared on dispose.
    */
   reconcileDelayMs?: number;
+  /**
+   * Told which project a relevant change came from (null = unknown), so the
+   * collector can re-list just that project. Optional.
+   */
+  onThreadChange?: (projectId: string | null) => void;
+  /**
+   * True while many executions run. Routine progress (appended events) then
+   * coalesces over busyDebounceMs instead of debounceMs; anything urgent
+   * (status, waiting-for-you, queue, start, finish, failure) still flushes
+   * on the short window. Optional: absent means never busy.
+   */
+  isBusy?: () => boolean;
+  /** Coalescing window for routine progress while busy. */
+  busyDebounceMs?: number;
+}
+
+/**
+ * Pure decision: routine progress that can wait a few seconds while busy.
+ * Only plain "events-appended" without a terminal or pending-interaction
+ * signal qualifies; everything else (status changes, unknown kinds) is urgent.
+ */
+export function isRoutineThreadChange(event: ThreadChangedEvent): boolean {
+  if (isTerminalThreadChange(event)) return false;
+  if (event.metadata?.hasPendingInteraction === true) return false;
+  if (event.metadata?.statusChange) return false;
+  const changes = (event.changes ?? []).filter((change) => !IGNORED_CHANGE_KINDS.has(change));
+  return changes.length > 0 && changes.every((change) => change === "events-appended");
 }
 
 /**
@@ -177,6 +204,8 @@ export class BoardWatcher {
   private globalTouchedAt: number | null = null;
   private readonly lookupAt = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** True when the pending timer uses the long (busy) window. */
+  private timerSlow = false;
   /** Pending terminal reconciliation: at most one, replaced by newer terminal flushes. */
   private reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   /** Terminal signal contributed to the current dirty set. */
@@ -186,12 +215,14 @@ export class BoardWatcher {
   private readonly debounceMs: number;
   private readonly lookupGapMs: number;
   private readonly reconcileDelayMs: number;
+  private readonly busyDebounceMs: number;
 
   constructor(private readonly deps: WatcherDeps) {
     this.watchedTtlMs = deps.watchedTtlMs ?? 90_000;
     this.debounceMs = deps.debounceMs ?? 400;
     this.lookupGapMs = deps.lookupGapMs ?? 2_000;
     this.reconcileDelayMs = deps.reconcileDelayMs ?? 1_500;
+    this.busyDebounceMs = deps.busyDebounceMs ?? 4_000;
     this.clock = deps.now ?? (() => Date.now());
   }
 
@@ -277,25 +308,34 @@ export class BoardWatcher {
   /** Handle a "thread:changed" entity event. */
   async handleChanged(event: ThreadChangedEvent): Promise<void> {
     if (this.disposed) return;
-    if (!isRelevantThreadChange(event)) return;
+    if (!isRelevantThreadChange(event)) {
+      // Read state never refreshes a board by itself, but it drives the
+      // "unattended" flag: let the next collect re-list that project.
+      if (event.changes?.includes("read-state-changed")) {
+        this.deps.onThreadChange?.(event.id === undefined ? null : event.metadata?.projectId ?? null);
+      }
+      return;
+    }
     if (isTerminalThreadChange(event)) this.dirtyTerminal = true;
-    this.markGlobalDirty();
+    this.deps.onThreadChange?.(event.id === undefined ? null : event.metadata?.projectId ?? null);
+    const routine = isRoutineThreadChange(event);
+    this.markGlobalDirty(routine);
     if (event.id === undefined) {
       // Broadcast without a thread id: conservatively refresh every board.
-      for (const root of this.watched.values()) this.markDirty(root.rootThreadId);
+      for (const root of this.watched.values()) this.markDirty(root.rootThreadId, routine);
       return;
     }
     const projectId = event.metadata?.projectId ?? null;
     for (const root of this.candidatesFor(event.id, projectId)) {
       if (root.threads.has(event.id) || event.id === root.rootThreadId) {
-        this.markDirty(root.rootThreadId);
+        this.markDirty(root.rootThreadId, routine);
         continue;
       }
       if (this.lookupRecently(event.id)) continue;
       const parent = await this.deps.getParent(event.id);
       if (parent !== null && (root.threads.has(parent) || parent === root.rootThreadId)) {
         root.threads.add(event.id); // a new descendant appeared
-        this.markDirty(root.rootThreadId);
+        this.markDirty(root.rootThreadId, routine);
       }
     }
   }
@@ -311,6 +351,7 @@ export class BoardWatcher {
   ): Promise<void> {
     if (this.disposed) return;
     if (isTerminalLifecycleKind(kind)) this.dirtyTerminal = true;
+    this.deps.onThreadChange?.(thread.projectId ?? null);
     this.markGlobalDirty();
     for (const root of this.candidatesFor(thread.id, thread.projectId ?? null)) {
       if (root.threads.has(thread.id) || thread.id === root.rootThreadId) {
@@ -342,25 +383,34 @@ export class BoardWatcher {
     return false;
   }
 
-  private markDirty(rootThreadId: string): void {
+  private markDirty(rootThreadId: string, routine = false): void {
     this.dirty.add(rootThreadId);
-    this.ensureTimer();
+    this.ensureTimer(routine);
   }
 
-  private markGlobalDirty(): void {
+  private markGlobalDirty(routine = false): void {
     const now = this.clock();
     this.prune(now);
     if (this.globalTouchedAt === null && !this.globalPinned) return;
     this.dirtyGlobal = true;
-    this.ensureTimer();
+    this.ensureTimer(routine);
   }
 
-  private ensureTimer(): void {
-    if (this.timer !== null) return; // already coalescing
+  /** `routine`: progress that may wait the long window while busy. */
+  private ensureTimer(routine = false): void {
+    const slow = routine && this.deps.isBusy?.() === true;
+    if (this.timer !== null) {
+      // Already coalescing. An urgent change cuts a long busy wait short.
+      if (slow || !this.timerSlow) return;
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.timerSlow = slow;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.timerSlow = false;
       this.flush();
-    }, this.debounceMs);
+    }, slow ? this.busyDebounceMs : this.debounceMs);
     if (typeof this.timer === "object" && this.timer !== null && "unref" in this.timer) {
       (this.timer as unknown as { unref(): void }).unref();
     }

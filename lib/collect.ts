@@ -104,6 +104,22 @@ export class BoardCollector {
   private generation = 0;
   private globalGeneration = 0;
 
+  /**
+   * The cross-project thread list, grouped by project ("" = no project).
+   * Survives per-change invalidation: between full re-reads (at most every
+   * globalThreadScanMaxAgeMs) only projects that reported a change are
+   * re-listed, so a busy fleet in one project no longer re-reads every
+   * thread in every project on each refresh.
+   */
+  private threadScan: Map<string, ThreadRowLike[]> | null = null;
+  private threadScanAt = 0;
+  private threadScanDirtyAll = true;
+  /** Off until a change feed is attached (server.ts); off = full read every collect. */
+  private incrementalThreadScan = false;
+  private readonly threadScanDirty = new Set<string>();
+  /** Live execution groups seen by the last global collect. */
+  private lastLiveCount = 0;
+
   constructor(bb: BbPluginApi, now: () => number = () => Date.now()) {
     this.sdk = bb.sdk;
     this.now = now;
@@ -146,8 +162,36 @@ export class BoardCollector {
     return value;
   }
 
-  /** Drop cached responses so the next read reflects live BB state. */
-  invalidate(invalidateFleet = true): void {
+  /**
+   * A thread changed in this project (null/undefined = unknown, so the next
+   * global collect re-reads the whole list). Cheap: just marks it.
+   */
+  /**
+   * Opt in to per-project thread-list patching. Only safe when every relevant
+   * change is reported through noteThreadChange (the server's watcher does).
+   */
+  enableIncrementalThreadScan(): void {
+    this.incrementalThreadScan = true;
+  }
+
+  noteThreadChange(projectId: string | null | undefined): void {
+    if (typeof projectId === "string" && projectId.length > 0) this.threadScanDirty.add(projectId);
+    else this.threadScanDirtyAll = true;
+  }
+
+  /** Running/starting/waiting execution groups seen by the last global collect. */
+  liveExecutionCount(): number {
+    return this.lastLiveCount;
+  }
+
+  /**
+   * Drop cached responses so the next read reflects live BB state.
+   * `keepThreadScan`: the caller reports per-project changes through
+   * noteThreadChange, so the cached thread list may be patched instead of
+   * re-read in full.
+   */
+  invalidate(invalidateFleet = true, keepThreadScan = false): void {
+    if (!keepThreadScan) this.threadScanDirtyAll = true;
     if (invalidateFleet) this.fleet.invalidate();
     this.generation += 1;
     this.globalGeneration += 1;
@@ -166,6 +210,9 @@ export class BoardCollector {
    * presentation-only change (attention dismissal) without disturbing the
    * per-thread caches. */
   invalidateGlobal(): void {
+    // Read state (lastReadAt) changes are not reported as thread changes, and
+    // they drive the "unattended" flag: re-read the list once.
+    this.threadScanDirtyAll = true;
     this.globalGeneration += 1;
     this.globalSnapshotCache = null;
   }
@@ -178,14 +225,81 @@ export class BoardCollector {
     );
   }
 
-  private timelineOf(threadId: string): Promise<TimelineResponse> {
-    return this.cached(this.timelineCache, threadId, TTL.timeline, async () =>
+  private timelineOf(
+    threadId: string,
+    segmentLimit: number = BOARD_LIMITS.timelineSegmentLimit,
+  ): Promise<TimelineResponse> {
+    // The limit is part of the key: a lighter overview read must never stand
+    // in for a board's full window.
+    const key = segmentLimit === BOARD_LIMITS.timelineSegmentLimit ? threadId : `${threadId}#${segmentLimit}`;
+    return this.cached(this.timelineCache, key, TTL.timeline, async () =>
       this.sdk.threads.timeline({
         threadId,
         includeNestedRows: "true",
-        segmentLimit: String(BOARD_LIMITS.timelineSegmentLimit),
+        segmentLimit: String(segmentLimit),
       }),
     );
+  }
+
+  /** Every page of one thread-list query (bounded by globalThreadScanRows). */
+  private async listAllThreads(projectId?: string): Promise<ThreadRowLike[]> {
+    const scanned: ThreadRowLike[] = [];
+    const pageSize = BOARD_LIMITS.globalThreadScanPage;
+    while (scanned.length < BOARD_LIMITS.globalThreadScanRows) {
+      const page = (await this.sdk.threads.list({
+        archived: false,
+        includeHidden: true,
+        limit: pageSize,
+        offset: scanned.length,
+        ...(projectId !== undefined ? { projectId } : {}),
+      })) as ThreadRowLike[];
+      scanned.push(...page);
+      if (page.length < pageSize) break;
+    }
+    return scanned;
+  }
+
+  /**
+   * The cross-project thread rows: a full paged read when the cache is cold,
+   * stale (globalThreadScanMaxAgeMs) or something unattributable changed;
+   * otherwise only the projects that reported changes are re-listed.
+   */
+  private async scanThreads(force: boolean): Promise<ThreadRowLike[]> {
+    const stale = this.now() - this.threadScanAt > BOARD_LIMITS.globalThreadScanMaxAgeMs;
+    if (force || !this.incrementalThreadScan || this.threadScan === null || this.threadScanDirtyAll || stale) {
+      // Clear the marks BEFORE awaiting: changes that land mid-read are kept
+      // for the next collect instead of being lost.
+      this.threadScanDirtyAll = false;
+      this.threadScanDirty.clear();
+      const startedAt = this.now();
+      const rows = await this.listAllThreads();
+      const byProject = new Map<string, ThreadRowLike[]>();
+      for (const row of rows) {
+        const key = row.projectId ?? "";
+        const bucket = byProject.get(key);
+        if (bucket) bucket.push(row);
+        else byProject.set(key, [row]);
+      }
+      this.threadScan = byProject;
+      this.threadScanAt = startedAt;
+      return rows;
+    }
+    const dirty = [...this.threadScanDirty];
+    this.threadScanDirty.clear();
+    const scan = this.threadScan;
+    const fresh = await Promise.all(dirty.map(async (projectId) => [projectId, await this.listAllThreads(projectId)] as const));
+    for (const [projectId, rows] of fresh) {
+      // A thread that moved projects must not show up twice.
+      const ids = new Set(rows.map((row) => row.id));
+      for (const [key, bucket] of scan) {
+        if (key !== projectId && bucket.some((row) => ids.has(row.id))) {
+          scan.set(key, bucket.filter((row) => !ids.has(row.id)));
+        }
+      }
+      if (rows.length > 0) scan.set(projectId, rows);
+      else scan.delete(projectId);
+    }
+    return [...scan.values()].flat();
   }
 
   private eventsTail(threadId: string): Promise<ThreadEventRow[]> {
@@ -467,7 +581,7 @@ export class BoardCollector {
     dismissedKeys?: ReadonlySet<string>,
   ): Promise<GlobalDashboardSnapshot> {
     const [bbResult, redteamResult, fleetResult] = await Promise.allSettled([
-      this.collectGlobalBb(),
+      this.collectGlobalBb(fresh),
       this.redteam.collectGlobal({ fresh }),
       this.fleet.collect(fresh),
     ]);
@@ -512,27 +626,17 @@ export class BoardCollector {
     });
   }
 
-  private async collectGlobalBb(): Promise<GlobalSourceResult> {
+  private async collectGlobalBb(fresh = false): Promise<GlobalSourceResult> {
     // BB orders an unfiltered list by project, so a single capped page drops
     // whole projects (Personal sorts last) once the install has many threads.
     // Page until exhausted; the hard ceiling only guards a runaway list.
-    const scanned: ThreadRowLike[] = [];
-    const pageSize = BOARD_LIMITS.globalThreadScanPage;
-    while (scanned.length < BOARD_LIMITS.globalThreadScanRows) {
-      const page = (await this.sdk.threads.list({
-        archived: false,
-        includeHidden: true,
-        limit: pageSize,
-        offset: scanned.length,
-      })) as ThreadRowLike[];
-      scanned.push(...page);
-      if (page.length < pageSize) break;
-    }
+    const scanned = await this.scanThreads(fresh);
     const rows = globalRecencyWindow(scanned);
     const grouped = groupGlobalThreadRows(rows);
     const ranked = [...grouped].sort((a, b) => b.updatedAt - a.updatedAt);
     const live = ranked.filter((group) => group.rows.some((row) => isGlobalNonterminal(row)));
     const terminal = ranked.filter((group) => !group.rows.some((row) => isGlobalNonterminal(row)));
+    this.lastLiveCount = live.length;
     const selected = [
       ...live.slice(0, BOARD_LIMITS.globalActiveExecutions),
       ...terminal.slice(0, BOARD_LIMITS.globalRecentExecutions),
@@ -589,7 +693,7 @@ export class BoardCollector {
     const key = `${row.id}:${row.updatedAt}`;
     const hit = this.terminalFactsCache.get(key);
     if (hit) return hit;
-    const timeline = await this.timelineOf(row.id);
+    const timeline = await this.timelineOf(row.id, BOARD_LIMITS.globalTimelineSegmentLimit);
     const status = threadBoardStatus(row, timeline.rows);
     const [model, output, events, queuedMessages] = await Promise.all([
       this.modelOf(row.id),

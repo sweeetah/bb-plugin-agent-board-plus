@@ -10,18 +10,19 @@
 // One `global_dashboard` call (the page's own, cached server-side), refreshed on
 // the board's change signal at most every 2 s. No timers while idle: a hidden
 // window only notes that something changed and catches up once when shown.
-import { useEffect, useRef, useState } from "react";
-import { useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { experimental_useSidebarThreads, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { BOARD_CHANGED_CHANNEL, type GlobalDashboardSnapshot, type rpcContract } from "@/contract/rpc";
 import { isForGlobalDashboard } from "./useGlobalDashboard";
+import { revealLastResponse, watchNotificationOpens } from "@/lib/reveal-last-response";
 
 export const BOARD_COUNTS_EVENT = "bb:agent-board-counts";
 /** The sidebar asks to open a task: detail {threadId, kind}. */
 export const BOARD_OPEN_EVENT = "bb:agent-board-open";
 /** The sidebar's "Confirm all" on Finished. */
 export const BOARD_CONFIRM_ALL_EVENT = "bb:agent-board-confirm-all";
-/** Rows per tile in the hover list (the counts stay exact). */
-export const ITEMS_PER_KIND = 8;
+/** Rows per tile in the hover list: every live task and every finished one (scrolls). */
+export const ITEMS_PER_KIND = 32;
 
 export interface BoardCounts {
   /** Tile "Active": executions running or starting. */
@@ -54,16 +55,36 @@ function pick(list: (BoardItem | null)[]): BoardItem[] {
   return list.filter((i): i is BoardItem => i !== null).slice(0, ITEMS_PER_KIND);
 }
 
+type Execution = GlobalDashboardSnapshot["active"][number];
+
+/**
+ * Second-line prefix: the project name when known, else the source label for
+ * non-BB sources (Ollama Fleet / Redteam). A bare "BB" says nothing here.
+ */
+function whereFrom(e: Execution, projectNames: ReadonlyMap<string, string>): string | null {
+  const project = e.projectId !== null ? projectNames.get(e.projectId) ?? null : null;
+  if (project !== null) return project;
+  return e.card.source === "bb" ? null : e.card.subtitle;
+}
+
+function joinDetail(...parts: (string | null | undefined)[]): string | null {
+  const kept = parts.filter((p): p is string => typeof p === "string" && p.length > 0);
+  return kept.length > 0 ? kept.join(" · ") : null;
+}
+
 /** The same three tiles as numbers plus their first few tasks, newest first. */
-export function detailFromSnapshot(snapshot: Pick<GlobalDashboardSnapshot, "counts" | "active" | "recent">): BoardDetail {
+export function detailFromSnapshot(
+  snapshot: Pick<GlobalDashboardSnapshot, "counts" | "active" | "recent">,
+  projectNames: ReadonlyMap<string, string> = new Map(),
+): BoardDetail {
   const byNewest = <T extends { updatedAt: number }>(xs: T[]) => [...xs].sort((a, b) => b.updatedAt - a.updatedAt);
   const active = byNewest(snapshot.active);
   return {
     ...countsFromSnapshot(snapshot),
     items: {
-      running: pick(active.filter((e) => e.card.status === "running" || e.card.status === "starting").map((e) => item(e, e.card.subtitle ?? e.card.model))),
-      waiting: pick(active.filter((e) => e.card.status === "waiting" || e.card.status === "queued").map((e) => item(e, e.card.waitingOn ?? (e.card.status === "queued" ? "queued" : "waiting for you")))),
-      completed: pick(byNewest(snapshot.recent).filter((e) => e.card.unattended).map((e) => item(e, e.card.subtitle))),
+      running: pick(active.filter((e) => e.card.status === "running" || e.card.status === "starting").map((e) => item(e, whereFrom(e, projectNames) ?? e.card.model))),
+      waiting: pick(active.filter((e) => e.card.status === "waiting" || e.card.status === "queued").map((e) => item(e, joinDetail(whereFrom(e, projectNames), e.card.waitingOn ?? (e.card.status === "queued" ? "queued" : "waiting for you"))))),
+      completed: pick(byNewest(snapshot.recent).filter((e) => e.card.unattended).map((e) => item(e, whereFrom(e, projectNames)))),
     },
   };
 }
@@ -112,6 +133,9 @@ export function BoardCountsBeacon(): null {
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const [tick, setTick] = useState(0);
+  const sidebarThreads = experimental_useSidebarThreads();
+  /** `projectId -> name` for every project the sidebar knows, Personal included. */
+  const projectNames = useMemo(() => new Map(sidebarThreads.projects.map((p) => [p.id, p.name] as const)), [sidebarThreads.projects]);
   const throttle = useRef<number | null>(null);
 
   const stale = useRef(false);
@@ -138,6 +162,8 @@ export function BoardCountsBeacon(): null {
       }
     }, 600);
   });
+  // Phone: a tapped push notification lands on the latest answer too.
+  useEffect(() => watchNotificationOpens(), []);
   useEffect(() => {
     let hiddenAt = 0;
     const onVisibility = () => {
@@ -153,11 +179,15 @@ export function BoardCountsBeacon(): null {
     document.addEventListener("visibilitychange", onVisibility);
     // A click in the sidebar's hover list: open that thread. Opening a
     // finished task confirms it, same as clicking its card on the board.
+    let cancelReveal: (() => void) | null = null;
     const onOpen = (event: Event) => {
       const d = (event as CustomEvent).detail as { threadId?: unknown; kind?: unknown } | null;
       if (!d || typeof d.threadId !== "string" || !/^thr_[A-Za-z0-9]+$/.test(d.threadId)) return;
       const threadId = d.threadId;
       navigateRef.current.toThread(threadId);
+      // Land on the start of the latest answer, like a board card click.
+      cancelReveal?.();
+      cancelReveal = revealLastResponse(threadId);
       if (d.kind !== "completed") return;
       const shown = currentlyAnnounced();
       if (shown && shown.items.completed.some((i) => i.threadId === threadId)) {
@@ -189,6 +219,7 @@ export function BoardCountsBeacon(): null {
     window.addEventListener(BOARD_CONFIRM_ALL_EVENT, onConfirmAll);
     return () => {
       window.removeEventListener(BOARD_OPEN_EVENT, onOpen);
+      cancelReveal?.();
       window.removeEventListener(BOARD_CONFIRM_ALL_EVENT, onConfirmAll);
       document.removeEventListener("visibilitychange", onVisibility);
       if (throttle.current !== null) window.clearTimeout(throttle.current);
@@ -200,13 +231,13 @@ export function BoardCountsBeacon(): null {
     rpc.call("global_dashboard", { fresh: false, sidebar: true }).then(
       (snapshot) => {
         if (!live) return;
-        announceIfChanged(detailFromSnapshot(snapshot));
+        announceIfChanged(detailFromSnapshot(snapshot, projectNames));
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [rpc, tick]);
+  }, [rpc, tick, projectNames]);
   return null;
 }

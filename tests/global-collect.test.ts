@@ -243,3 +243,67 @@ describe("attention dismissal plumbing (global collect)", () => {
     expect(collector.resolvedDismissals(dismissedKeys)).toEqual(["bb:thr_fail::failed"]);
   });
 });
+
+describe("incremental thread scan", () => {
+  function setup() {
+    const rows = [
+      row("thr_a", { projectId: "proj_a", status: "active", updatedAt: 1_000 }),
+      row("thr_b", { projectId: "proj_b", status: "idle", updatedAt: 900 }),
+    ];
+    let now = 2_000;
+    const made = makeCollector({ rows, now: () => now });
+    const list = made.sdk.threads.list as unknown as ReturnType<typeof vi.fn>;
+    list.mockImplementation(async ({ projectId, limit, offset = 0 }: { projectId?: string; limit?: number; offset?: number } = {}) => {
+      const scoped = projectId === undefined ? rows : rows.filter((r) => r.projectId === projectId);
+      return limit === undefined ? scoped.slice(offset) : scoped.slice(offset, offset + limit);
+    });
+    made.collector.enableIncrementalThreadScan();
+    return { ...made, rows, list, setNow: (value: number) => { now = value; } };
+  }
+
+  it("re-lists only the project that changed", async () => {
+    const { collector, rows, list } = setup();
+    await collector.globalDashboard();
+    expect(list).toHaveBeenCalledTimes(1);
+    rows[0] = row("thr_a", { projectId: "proj_a", status: "idle", title: "A done", updatedAt: 1_500 });
+    collector.noteThreadChange("proj_a");
+    collector.invalidate(true, true);
+    const result = await collector.globalDashboard();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenLastCalledWith({ archived: false, includeHidden: true, limit: BOARD_LIMITS.globalThreadScanPage, offset: 0, projectId: "proj_a" });
+    expect(result.active).toHaveLength(0);
+    expect(result.recent.map((e) => e.card.threadId).sort()).toEqual(["thr_a", "thr_b"]);
+  });
+
+  it("falls back to a full read for unknown projects, plain invalidate, or age", async () => {
+    const { collector, list, setNow } = setup();
+    await collector.globalDashboard();
+    collector.noteThreadChange(null);
+    collector.invalidate(true, true);
+    await collector.globalDashboard();
+    expect(list.mock.calls[1]![0]).not.toHaveProperty("projectId");
+    collector.invalidate();
+    await collector.globalDashboard();
+    expect(list.mock.calls[2]![0]).not.toHaveProperty("projectId");
+    setNow(2_000 + BOARD_LIMITS.globalThreadScanMaxAgeMs + 1);
+    collector.invalidate(true, true);
+    await collector.globalDashboard();
+    expect(list.mock.calls[3]![0]).not.toHaveProperty("projectId");
+  });
+
+  it("never shows a thread twice after it moves projects", async () => {
+    const { collector, rows } = setup();
+    await collector.globalDashboard();
+    rows[1] = row("thr_b", { projectId: "proj_a", status: "idle", updatedAt: 1_200 });
+    collector.noteThreadChange("proj_a");
+    collector.invalidate(true, true);
+    const result = await collector.globalDashboard();
+    expect(result.recent.filter((e) => e.card.threadId === "thr_b")).toHaveLength(1);
+  });
+
+  it("reads a lighter timeline window for overview cards", async () => {
+    const { collector, sdk } = setup();
+    await collector.globalDashboard();
+    expect(sdk.threads.timeline).toHaveBeenCalledWith(expect.objectContaining({ segmentLimit: String(BOARD_LIMITS.globalTimelineSegmentLimit) }));
+  });
+});

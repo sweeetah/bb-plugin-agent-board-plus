@@ -8,6 +8,7 @@
 // prefers-reduced-motion.
 import { useEffect, useRef, useState } from "react";
 import { useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { revealLastResponseOnPhone } from "@/lib/reveal-last-response";
 import type { BoardCard, BoardSnapshot } from "@/contract/rpc";
 import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
 import type { FocusCompletedRow, FocusModel, FocusUpNextRow } from "@/lib/focus-model";
@@ -299,7 +300,10 @@ export function SingleAgentFocus({
                   variant="outline"
                   size="sm"
                   className="h-7"
-                  onClick={() => navigate.toThread(hero.threadId as string)}
+                  onClick={() => {
+                  navigate.toThread(hero.threadId as string);
+                  revealLastResponseOnPhone(hero.threadId as string);
+                }}
                   aria-label="Open this thread in the main panel"
                 >
                   Open

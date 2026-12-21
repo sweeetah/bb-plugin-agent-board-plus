@@ -1,6 +1,7 @@
 // bb-plugin-agent-board — one board card (thread, workflow agent, delegation,
 // plan step, or queued message) with expandable details.
 import { useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { revealLastResponseOnPhone } from "@/lib/reveal-last-response";
 import type { BoardCard } from "@/contract/rpc";
 import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
 import { Button } from "@/components/ui/button";
@@ -200,7 +201,10 @@ export function BoardCardView({
             variant="ghost"
             size="sm"
             className="h-6 px-2 text-[11px]"
-            onClick={() => navigate.toThread(card.threadId as string)}
+            onClick={() => {
+                  navigate.toThread(card.threadId as string);
+                  revealLastResponseOnPhone(card.threadId as string);
+                }}
             aria-label="Open this thread in the main panel"
           >
             Open

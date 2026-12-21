@@ -13,6 +13,23 @@ export const BOARD_LIMITS = {
   maxDepth: 4,
   /** Timeline segments fetched per thread (latest page). */
   timelineSegmentLimit: 40,
+  /**
+   * Segments fetched per execution for the global overview cards, which only
+   * show the latest activity, phase and elapsed. Half the per-thread board's
+   * window: less data per live task on every refresh, and smaller cached
+   * facts for finished ones. Opening a board or Timeline still reads more.
+   */
+  globalTimelineSegmentLimit: 20,
+  /**
+   * Max age of the cached cross-project thread list before the next global
+   * collect re-reads it in full. Between full reads only projects that
+   * reported a change are re-listed. Checked on collect only: no timer.
+   */
+  globalThreadScanMaxAgeMs: 60_000,
+  /** Running executions at/above which background refreshes slow down. */
+  busyExecutionThreshold: 8,
+  /** Coalescing window for routine progress while busy (urgent changes stay instant). */
+  busyDebounceMs: 4_000,
   /** Latest source segments inspected when the user explicitly opens Timeline. */
   executionTimelineSegmentLimit: 80,
   /** Normalized events returned by Timeline (request may choose less). */
@@ -50,10 +67,17 @@ export const BOARD_LIMITS = {
   /** Hard ceiling on rows the global scan reads across all pages. */
   globalThreadScanRows: 20_000,
   globalThreadRows: 64,
-  /** Logical execution groups shown/enriched at once. */
-  globalActiveExecutions: 8,
-  globalRecentExecutions: 12,
-  globalDetailedExecutions: 20,
+  /**
+   * Logical execution groups shown/enriched at once. Live work is fetched per
+   * refresh in proportion to what is actually running (the cap only guards a
+   * runaway fleet); finished rows are fetched once, then served from the
+   * terminal-facts cache (globalThreadRows entries), so 32 recent rows fit in the
+   * same cache as before: no extra memory, polling or timers.
+   */
+  globalActiveExecutions: 32,
+  globalRecentExecutions: 32,
+  /** Active + recent: never let this ceiling silently drop shown rows. */
+  globalDetailedExecutions: 64,
   globalAttentionItems: 8,
   /** Terminal failures/interruption stop demanding attention after this age. */
   terminalAttentionWindowMs: 24 * 60 * 60 * 1_000,
@@ -230,6 +254,22 @@ export function publicUpdatePreview(
 ): string | null {
   if (typeof text !== "string") return null;
   return previewText(redactOperationalText(stripFencedBlocks(text)), max);
+}
+
+/** Minute steps for "how long ago" on finished work. */
+export const AGO_STEP_MS = 60_000;
+
+/**
+ * Calm "how long ago" for finished work: "just now", "5m ago", "2h ago",
+ * "3d ago". Minute-grained, so it only needs a repaint once a minute.
+ */
+export function formatAgo(ms: number): string {
+  if (!Number.isFinite(ms) || ms < AGO_STEP_MS) return "just now";
+  const minutes = Math.floor(ms / AGO_STEP_MS);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 /** Compact elapsed rendering: "42s", "1m 42s", "2h 03m". */

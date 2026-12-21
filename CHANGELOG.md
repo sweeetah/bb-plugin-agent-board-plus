@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+- Phone: opening a thread from a board card, finished row, attention card or
+  Open button lands on the start of the latest answer, like tapping a push
+  notification (`revealLastResponseOnPhone`). Desktop is unchanged.
+- Phone: tapping a BB push notification lands on the latest answer
+  (`watchNotificationOpens`); the sidebar hover list does the same.
+- Sidebar hover list: project names on each row, up to 32 tasks per tile.
+- Global collect: per-project thread-list patching instead of full re-reads.
+
 ## 0.6.1 — first public beta
 
 - Fix managed Git installation when BB omits development dependencies: keep the

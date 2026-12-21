@@ -52,4 +52,25 @@ describe("sidebar counts beacon", () => {
     expect(d.items.completed.map((i) => i.threadId)).toEqual(["thr_c"]);
     expect([d.running, d.waiting, d.completed]).toEqual([2, 1, 1]);
   });
+  it("shows the project name instead of a bare BB label", () => {
+    const ex = (threadId: string, status: string, projectId: string | null, extra: Record<string, unknown> = {}) => ({
+      key: `k-${threadId}`, projectId, childCount: 0, activeChildCount: 0, updatedAt: 1,
+      card: { threadId, title: threadId, subtitle: "BB", source: "bb", model: "opus", waitingOn: null, status, unattended: false, ...extra },
+    });
+    const snapshot = {
+      counts: { active: 3, waiting: 1, attention: 0, recent: 1, unattended: 1, failures: 0 },
+      active: [
+        ex("thr_p", "running", "proj_x"),
+        ex("thr_u", "running", "proj_unknown"),
+        ex("thr_f", "running", null, { source: "ollama-fleet", subtitle: "Ollama Fleet" }),
+        ex("thr_w", "waiting", "proj_x", { waitingOn: "approval" }),
+      ],
+      recent: [ex("thr_c", "completed", "proj_x", { unattended: true })],
+    } as unknown as Parameters<typeof detailFromSnapshot>[0];
+    const d = detailFromSnapshot(snapshot, new Map([["proj_x", "Exponic"]]));
+    const byId = Object.fromEntries(d.items.running.map((i) => [i.threadId, i.detail]));
+    expect(byId).toEqual({ thr_p: "Exponic", thr_u: "opus", thr_f: "Ollama Fleet" });
+    expect(d.items.waiting[0]!.detail).toBe("Exponic · approval");
+    expect(d.items.completed[0]!.detail).toBe("Exponic");
+  });
 });

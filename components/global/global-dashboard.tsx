@@ -1,10 +1,12 @@
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBbNavigate, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import type { AttentionItem, GlobalExecution } from "@/contract/rpc";
 import { useGlobalDashboard } from "@/hooks/useGlobalDashboard";
+import { revealLastResponseOnPhone } from "@/lib/reveal-last-response";
 import { PauseAllControl } from "@/components/board/pause-all-control";
-import { cardElapsedMs, formatElapsed } from "@/lib/board-model";
+import { AGO_STEP_MS, cardElapsedMs, formatAgo, formatElapsed } from "@/lib/board-model";
+import { useSecondClock } from "@/lib/second-clock";
 import { usePrefersReducedMotion } from "@/components/ui/hooks/use-media-query";
 import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { Button } from "@/components/ui/button";
@@ -16,8 +18,9 @@ import { cn } from "@/lib/utils";
 import { CLICKABLE_SURFACE_TRANSITION, CONTROL_HOVER_TRANSITION, ROW_PRESS_TRANSITION, listEnterDelayMs } from "@/components/ui/motion";
 import { ExecutionTimelineDialog, timelineTargetForCard } from "@/components/timeline/execution-timeline-dialog";
 
+/** Finished work: minute-grained, so its rows repaint once a minute, not every second. */
 function relativeAge(at: number, now: number): string {
-  return `${formatElapsed(Math.max(0, now - at))} ago`;
+  return formatAgo(Math.max(0, now - at));
 }
 
 /**
@@ -121,11 +124,30 @@ function ProjectBadge({ name, className }: { name: string; className?: string })
   );
 }
 
-function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
+/**
+ * The one part of a live card that changes every second. It ticks on the
+ * shared clock by itself, so the card around it only re-renders when the
+ * data does. Finished or untimed cards never subscribe.
+ */
+function LiveElapsed({ card }: { card: GlobalExecution["card"] }) {
+  const live = (card.durationMs === null || card.durationMs === undefined) &&
+    card.startedAt !== null && card.startedAt !== undefined &&
+    (card.completedAt === null || card.completedAt === undefined);
+  const now = useSecondClock(live);
+  const elapsed = cardElapsedMs(card, now);
+  return elapsed !== null ? <span className="font-mono">{formatElapsed(elapsed)}</span> : null;
+}
+
+/** "Waiting 1m 42s": ticks on the shared clock by itself. */
+function WaitingFor({ since }: { since: number }) {
+  const now = useSecondClock(true);
+  return <>{`Waiting ${formatElapsed(now - since)}`}</>;
+}
+
+const GlobalExecutionCard = memo(function GlobalExecutionCard({ execution, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const executing = card.status === "running" || card.status === "starting";
-  const elapsed = cardElapsedMs(card, now);
   const model = [card.providerLabel ?? card.providerId, card.model].filter(Boolean).join(" · ");
   const timelineTarget = timelineTargetForCard(card, execution.key);
   const openThread = card.threadId !== null
@@ -133,6 +155,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
         // Opening it IS attending to it: clear the marker before we leave.
         onAttend(card.threadId);
         navigate.toThread(card.threadId!);
+        revealLastResponseOnPhone(card.threadId!);
       }
     : null;
   const label = sourceLabel(card.source);
@@ -207,7 +230,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
       ) : null}
       {executing ? <div className="mt-3 min-w-0 max-w-full"><LiveStrip identity={execution.key} reducedMotion={reducedMotion} /></div> : null}
       <div data-part="card-actions" {...stopCardActivation} className="mt-3 flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-        {elapsed !== null ? <span className="font-mono">{formatElapsed(elapsed)}</span> : null}
+        <LiveElapsed card={card} />
         {execution.activeChildCount > 0 ? <span>{execution.activeChildCount} active child{execution.activeChildCount === 1 ? "" : "ren"}</span> : null}
         {execution.childCount > 0 && execution.activeChildCount === 0 ? <span>{execution.childCount} child{execution.childCount === 1 ? "" : "ren"}</span> : null}
         {card.toolCalls !== null ? <span>{card.toolCalls} tools</span> : null}
@@ -217,7 +240,7 @@ function GlobalExecutionCard({ execution, now, reducedMotion, onAttend, enterDel
       </div>
     </article>
   );
-}
+});
 
 const ATTENTION_LABEL: Record<AttentionItem["type"], string> = {
   "action-required": "Action required",
@@ -231,7 +254,10 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
   const navigate = useBbNavigate();
   const destructive = item.type === "failed";
   const openThread = item.threadId !== null
-    ? () => navigate.toThread(item.threadId!)
+    ? () => {
+        navigate.toThread(item.threadId!);
+        revealLastResponseOnPhone(item.threadId!);
+      }
     : null;
   return (
     <article
@@ -255,7 +281,7 @@ function AttentionCard({ item, now, onDismiss, reducedMotion, enterDelayMs = 0 }
           </div>
           <p data-part="attention-message" className="mt-1 min-w-0 max-w-full line-clamp-3 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.message}</p>
           <p className="mt-1 min-w-0 max-w-full text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-            {item.type === "action-required" || item.type === "waiting" ? `Waiting ${formatElapsed(now - item.firstObservedAt)}` : relativeAge(item.updatedAt, now)}
+            {item.type === "action-required" || item.type === "waiting" ? <WaitingFor since={item.firstObservedAt} /> : relativeAge(item.updatedAt, now)}
             {sourceLabel(item.source) !== null ? <><span aria-hidden="true"> · </span>{sourceLabel(item.source)}</> : null}
           </p>
         </div>
@@ -305,7 +331,11 @@ function ConfirmButton({ visible, reducedMotion, title, onConfirm }: { visible: 
   );
 }
 
-function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
+/**
+ * Memoized and fed a minute-rounded clock, so finished rows only re-render
+ * when their data or their "5m ago" minute changes.
+ */
+const RecentRow = memo(function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, projectNames }: { execution: GlobalExecution; now: number; reducedMotion: boolean; onAttend: (threadId: string | null) => void; enterDelayMs?: number; projectNames: ReadonlyMap<string, string> }) {
   const navigate = useBbNavigate();
   const card = execution.card;
   const elapsed = cardElapsedMs(card, now);
@@ -316,6 +346,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, 
         // Opening it IS attending to it: clear the marker before we leave.
         onAttend(card.threadId);
         navigate.toThread(card.threadId!);
+        revealLastResponseOnPhone(card.threadId!);
       }
     : null;
   const label = sourceLabel(card.source);
@@ -385,7 +416,7 @@ function RecentRow({ execution, now, reducedMotion, onAttend, enterDelayMs = 0, 
       </div>
     </article>
   );
-}
+});
 
 /**
  * Motion: this page comes online the same way the thread panel does (app.css
@@ -430,6 +461,8 @@ export function GlobalDashboard() {
   // The departure beat lives on the board rather than on a card, because the
   // beat is the board's: the chosen card claims, everything else recedes.
   const now = Date.now();
+  /** Finished rows' clock: steps once a minute (see RecentRow). */
+  const minuteNow = Math.floor(now / AGO_STEP_MS) * AGO_STEP_MS;
   const mainRef = useRef<HTMLElement | null>(null);
   /**
    * The Completed tile's click: find the first unattended row inside this
@@ -533,7 +566,7 @@ export function GlobalDashboard() {
 
           <section aria-labelledby="active-heading" className="min-w-0 max-w-full">
             <div className={cn("mb-2 flex items-center gap-2", !reducedMotion && "ab-col-enter")}><h2 id="active-heading" className="text-xs font-semibold uppercase tracking-wider">Active work</h2><span className="text-[10px] text-muted-foreground">{snapshot.active.length}</span></div>
-            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
+            {snapshot.active.length > 0 ? <div data-global-grid="active" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">{snapshot.active.map((execution, index) => <GlobalExecutionCard key={execution.key} execution={execution} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="min-w-0 max-w-full rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">No active executions.</p>}
           </section>
 
           <section aria-labelledby="recent-heading" className="min-w-0 max-w-full">
@@ -542,7 +575,7 @@ export function GlobalDashboard() {
                 <Button variant="ghost" size="sm" className="ml-auto h-6 px-2 text-[10px]" onClick={() => markAllAttended(unconfirmedThreadIds)}>Confirm all ({unconfirmedThreadIds.length})</Button>
               ) : null}
             </div>
-            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={now} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
+            {snapshot.recent.length > 0 ? <div data-global-grid="recent" className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2">{snapshot.recent.map((execution, index) => <RecentRow key={execution.key} execution={execution} now={minuteNow} reducedMotion={reducedMotion} onAttend={markAttended} enterDelayMs={enterDelay(index)} projectNames={projectNames} />)}</div> : <p className="text-sm text-muted-foreground">No recent completions in the bounded window.</p>}
           </section>
 
           {snapshot.unavailableSources.length > 0 ? <p className="text-[11px] text-muted-foreground">Temporarily unavailable: {snapshot.unavailableSources.map((source) => source === "bb" ? "BB" : source === "ollama-fleet" ? "Ollama Fleet" : "Redteam").join(", ")}. Available sources remain live.</p> : null}

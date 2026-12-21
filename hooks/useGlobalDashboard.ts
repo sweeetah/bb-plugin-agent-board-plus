@@ -25,7 +25,8 @@ export function useGlobalDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
+  /** Kept for API compatibility; the page no longer runs its own clock. */
+  const [tick] = useState(0);
   const snapshotRef = useRef<GlobalDashboardSnapshot | null>(null);
   const inflight = useRef(false);
   /**
@@ -200,19 +201,10 @@ export function useGlobalDashboard() {
     return () => clearInterval(timer);
   }, [refetch]);
 
-  const hasLive = useMemo(
-    () => snapshot?.active.some((execution) =>
-      execution.card.status === "running" ||
-      execution.card.status === "starting" ||
-      execution.card.status === "waiting",
-    ) ?? false,
-    [snapshot],
-  );
-  useEffect(() => {
-    if (!hasLive) return;
-    const timer = setInterval(() => setTick((value) => value + 1), 1_000);
-    return () => clearInterval(timer);
-  }, [hasLive]);
+  // No page-wide clock: live elapsed readouts tick on their own shared clock
+  // (lib/second-clock.ts), which only runs while something is live. The page
+  // itself re-renders only when the data changes.
+
 
   /**
    * The snapshot the UI sees: BB's own read state, with threads attended in

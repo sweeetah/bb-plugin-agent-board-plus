@@ -149,6 +149,22 @@ This is a bounded latest view, not a persistent history database.
 - Fleet has no token stream or attempt-history API; observation never invents those details.
 - Physical Android release verification remains separate from automated DOM tests.
 
+### After a BB update
+
+Agent Board is a path plugin, so BB updates never overwrite it (iCandy's update
+preflight also checks its `engines.bb` range). One feature reads BB's own DOM:
+landing on the latest answer when you open a thread from a push notification,
+the sidebar hover list, or (phone only) a board card. It relies on these BB
+markup hooks, documented in `lib/reveal-last-response.ts`:
+
+- `[data-timeline-row-id]` on timeline rows, `[data-timeline-row-list="top-level"]` on the list;
+- `[data-message-column=""]` on user messages, `[data-message-column="assistant"]` on replies;
+- `[data-testid="thread-unread-divider"]` on BB's "New" divider.
+
+If a BB update renames them, the thread simply opens where BB puts it (no
+errors). Check with `npx vitest run tests/reveal-last-response.test.ts` and a
+quick phone tap test after updating.
+
 ## Development
 
 ```sh
